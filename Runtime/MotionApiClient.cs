@@ -38,13 +38,24 @@ namespace MotionAI
         readonly string root,token;
         public int TimeoutSeconds=180;
         public bool AllowInsecureRemoteHttp;
-        public MotionApiClient(string baseUrl,string apiKey){if(!Uri.TryCreate(baseUrl,UriKind.Absolute,out var u)||(u.Scheme!="https"&&u.Scheme!="http")||!string.IsNullOrEmpty(u.UserInfo)||!string.IsNullOrEmpty(u.Query)||!string.IsNullOrEmpty(u.Fragment))throw new ArgumentException("Invalid API URL");root=baseUrl.TrimEnd('/');if(root.EndsWith("/v1",StringComparison.Ordinal))root=root.Substring(0,root.Length-3);token=apiKey??"";}
+        public string BaseUrl=>root;
+        // Accept an Engine base URL, /v1, or a known pasted endpoint; preserve a reverse-proxy prefix and explicit port.
+        public static string NormalizeBaseUrl(string baseUrl)
+        {
+            string value=(baseUrl??"").Trim();
+            if(!Uri.TryCreate(value,UriKind.Absolute,out var u)||(u.Scheme!="https"&&u.Scheme!="http")||string.IsNullOrEmpty(u.Host)||!string.IsNullOrEmpty(u.UserInfo)||!string.IsNullOrEmpty(u.Query)||!string.IsNullOrEmpty(u.Fragment))throw new ArgumentException("Invalid API Base URL (use HTTP or HTTPS, without credentials, query or fragment)");
+            string path=u.AbsolutePath.TrimEnd('/');
+            foreach(var suffix in new[]{"/v1/motions/generations","/v1/motions/descriptions","/v1/motions/defaults","/v1/motions/voice","/v1/motions/poses/realtime","/v1/models","/v1","/health"})
+                if(path.EndsWith(suffix,StringComparison.Ordinal)){path=path.Substring(0,path.Length-suffix.Length);break;}
+            return u.GetLeftPart(UriPartial.Authority)+path;
+        }
+        public MotionApiClient(string baseUrl,string apiKey){root=NormalizeBaseUrl(baseUrl);token=apiKey??"";}
         UnityWebRequest Configure(UnityWebRequest req){var u=new Uri(req.url);if(u.Scheme=="http"&&!u.IsLoopback&&!AllowInsecureRemoteHttp){req.Dispose();throw new InvalidOperationException("Remote HTTP is disabled; use HTTPS or explicitly allow trusted LAN HTTP.");}req.timeout=Math.Max(1,TimeoutSeconds);req.redirectLimit=0;if(token.Length>0)req.SetRequestHeader("Authorization","Bearer "+token);return req;}
         UnityWebRequest JsonRequest(string path,JObject body,DownloadHandler download){var r=new UnityWebRequest(root+path,"POST");r.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(body.ToString(Formatting.None)));r.downloadHandler=download;r.SetRequestHeader("Content-Type","application/json");return Configure(r);}
         static string ErrorMessage(UnityWebRequest req){try{var text=req.downloadHandler?.text;if(!string.IsNullOrEmpty(text)&&text.Length<65536){var j=JObject.Parse(text);return (string)j["error"]?["message"]??req.error;}}catch(Exception){}return req.error;}
         static async Task Send(UnityWebRequest req,CancellationToken ct,Action pump=null)
         {
-            ct.ThrowIfCancellationRequested();var op=req.SendWebRequest();try{while(!op.isDone){ct.ThrowIfCancellationRequested();pump?.Invoke();await Task.Yield();}ct.ThrowIfCancellationRequested();if(req.result!=UnityWebRequest.Result.Success)throw new MotionHttpException(req.responseCode,ErrorMessage(req));pump?.Invoke();}catch{if(!op.isDone)req.Abort();throw;}
+            ct.ThrowIfCancellationRequested();var op=req.SendWebRequest();try{while(!op.isDone){ct.ThrowIfCancellationRequested();pump?.Invoke();await Task.Yield();}ct.ThrowIfCancellationRequested();if(req.result!=UnityWebRequest.Result.Success)throw new MotionHttpException(req.responseCode,ErrorMessage(req),req.method+" "+req.url);pump?.Invoke();}catch{if(!op.isDone)req.Abort();throw;}
         }
         public async Task<JObject> HealthAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/health"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
         public async Task<JObject> DefaultsAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/v1/motions/defaults"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
@@ -72,7 +83,7 @@ namespace MotionAI
         {if(vrma==null||vrma.Length>16*1024*1024)throw new ArgumentException("VRMA must be <=16 MiB");var form=new List<IMultipartFormSection>{new MultipartFormFileSection("file",vrma,"motion.vrma","application/octet-stream"),new MultipartFormDataSection("model",model)};if(!string.IsNullOrWhiteSpace(outputLanguage))form.Add(new MultipartFormDataSection("output_language",outputLanguage));using(var r=Configure(UnityWebRequest.Post(root+"/v1/motions/descriptions",form))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
     }
     public sealed class MotionHttpException:IOException
-    {public long StatusCode {get;} public MotionHttpException(long status,string error):base("HTTP "+status+": "+error){StatusCode=status;}}
+    {public long StatusCode {get;} public MotionHttpException(long status,string error,string request=null):base("HTTP "+status+": "+error+(string.IsNullOrEmpty(request)?"":"\n"+request)){StatusCode=status;}}
     // Parses arbitrary HTTP byte boundaries, CRLF, and multi-line SSE data fields.
     public sealed class SseParser
     {

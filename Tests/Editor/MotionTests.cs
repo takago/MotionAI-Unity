@@ -18,6 +18,16 @@ namespace MotionAI.Tests
         [Test] public void EngineRequestFields(){var j=new GenerationRequest{Input="右手を振る",Language="auto",OutputLanguage="ja",SessionId="0123456789abcdef0123456789abcdef"}.ToJson(false);Assert.AreEqual("0123456789abcdef0123456789abcdef",j.Value<string>("session_id"));Assert.AreEqual("auto",j.Value<string>("language"));Assert.AreEqual("ja",j.Value<string>("output_language"));Assert.IsNull(j["initialPose"]);}
         [Test] public void InvalidEngineSessionId(){Assert.Throws<ArgumentException>(()=>new GenerationRequest{SessionId="invalid"}.ToJson(false));}
         [Test] public void EngineSocketUri(){var c=new MotionApiClient("https://example.org/motion/v1","key");Assert.AreEqual("wss://example.org/motion/v1/motions/poses/realtime",c.PoseSocketUri().AbsoluteUri);Assert.Throws<InvalidOperationException>(()=>new MotionApiClient("http://example.org","key").PoseSocketUri());}
+        [TestCase("https://example.org:38003/v1/motions/generations", "https://example.org:38003")]
+        [TestCase(" https://example.org/proxy/v1/ ", "https://example.org/proxy")]
+        [TestCase("http://127.0.0.1:28003/health", "http://127.0.0.1:28003")]
+        [TestCase("https://example.org/engine/v1/motions/poses/realtime", "https://example.org/engine")]
+        [TestCase("https://example.org:38003", "https://example.org:38003")]
+        public void BaseUrlNormalization(string input,string expected){Assert.AreEqual(expected,MotionApiClient.NormalizeBaseUrl(input));Assert.AreEqual(expected,MotionApiClient.NormalizeBaseUrl(expected));}
+        [TestCase("https://user:password@example.org")][TestCase("https://example.org?token=x")][TestCase("https://example.org/#fragment")][TestCase("ftp://example.org")][TestCase("")]
+        public void InvalidBaseUrlRejected(string input){Assert.Throws<ArgumentException>(()=>MotionApiClient.NormalizeBaseUrl(input));}
+        [Test] public void ExplicitPortSocket(){Assert.AreEqual("wss://example.org:38003/v1/motions/poses/realtime",new MotionApiClient("https://example.org:38003/v1/motions/generations","").PoseSocketUri().AbsoluteUri);}
+        [Test] public void HttpErrorIncludesRequest(){var e=new MotionHttpException(404,"Not Found","GET https://example.org/health");Assert.AreEqual(404,e.StatusCode);StringAssert.Contains("GET https://example.org/health",e.Message);}
         [Test] public void SharedBodyBoneContract(){Assert.AreEqual(22,HumanBones.SharedPoseBones.Length);CollectionAssert.Contains(HumanBones.SharedPoseBones,"leftToes");CollectionAssert.Contains(HumanBones.SharedPoseBones,"upperChest");Assert.AreEqual(20,HumanBones.PoseBones.Length);}
         [Test] public void LiveSessionCannotUseCache(){Assert.Throws<ArgumentException>(()=>MotionCache.Key("http://localhost",new GenerationRequest{SessionId="s"}));}
         [Test] public void Masks(){Assert.IsFalse(HumanoidRig.Includes("leftFoot",BodyRegion.UpperBody));Assert.IsTrue(HumanoidRig.Includes("rightHand",BodyRegion.UpperBody));Assert.IsFalse(HumanoidRig.Includes("hips",BodyRegion.UpperBody));}

@@ -11,24 +11,63 @@ namespace MotionAI.Editor
 {
     public sealed class MotionStudio:EditorWindow
     {
-        MotionPlayer player;AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",key="",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose;byte[] vrma;CancellationTokenSource cancel;Vector2 scroll;bool japanese;
+        [SerializeField] MotionPlayer player;[SerializeField] AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose;byte[] vrma;CancellationTokenSource cancel;Vector2 scroll;bool japanese,rememberKey;[NonSerialized] string key="";
+        const string DefaultUrl="http://127.0.0.1:28003";
+        string Pref(string name)=>"jp.takago.motionai.studio."+Application.dataPath+"."+name;
+        void LoadSettings()
+        {
+            url=EditorPrefs.GetString(Pref("url"),DefaultUrl);prompt=EditorPrefs.GetString(Pref("prompt"),"Wave your right hand and then lower it");
+            inputLanguage=EditorPrefs.GetString(Pref("inputLanguage"),"auto");outputLanguage=EditorPrefs.GetString(Pref("outputLanguage"),"ja");policy=EditorPrefs.GetString(Pref("policy"),"");
+            duration=Mathf.Clamp(EditorPrefs.GetFloat(Pref("duration"),4),.2f,60);steps=Mathf.Clamp(EditorPrefs.GetInt(Pref("steps"),4),1,10);
+            sse=EditorPrefs.GetBool(Pref("sse"),false);progressive=EditorPrefs.GetBool(Pref("progressive"),false);lan=EditorPrefs.GetBool(Pref("lan"),false);fromPose=EditorPrefs.GetBool(Pref("fromPose"),false);japanese=EditorPrefs.GetBool(Pref("japanese"),false);liveRecognition=EditorPrefs.GetBool(Pref("liveRecognition"),false);
+            behaviorMode=(BehaviorMode)EditorPrefs.GetInt(Pref("behaviorMode"),0);if(!Enum.IsDefined(typeof(BehaviorMode),behaviorMode))behaviorMode=BehaviorMode.Off;
+            rememberKey=EditorPrefs.GetBool(Pref("rememberKey"),false);
+            key=SessionState.GetString(Pref("sessionKey"),rememberKey?EditorPrefs.GetString(Pref("key"),""):"");
+        }
+        void SaveSettings()
+        {
+            EditorPrefs.SetString(Pref("url"),url);EditorPrefs.SetString(Pref("prompt"),prompt);EditorPrefs.SetString(Pref("inputLanguage"),inputLanguage);EditorPrefs.SetString(Pref("outputLanguage"),outputLanguage);EditorPrefs.SetString(Pref("policy"),policy);
+            EditorPrefs.SetFloat(Pref("duration"),duration);EditorPrefs.SetInt(Pref("steps"),steps);EditorPrefs.SetBool(Pref("sse"),sse);EditorPrefs.SetBool(Pref("progressive"),progressive);EditorPrefs.SetBool(Pref("lan"),lan);EditorPrefs.SetBool(Pref("fromPose"),fromPose);EditorPrefs.SetBool(Pref("japanese"),japanese);EditorPrefs.SetBool(Pref("liveRecognition"),liveRecognition);EditorPrefs.SetInt(Pref("behaviorMode"),(int)behaviorMode);
+            EditorPrefs.SetBool(Pref("rememberKey"),rememberKey);SessionState.SetString(Pref("sessionKey"),key??"");
+            if(rememberKey&&!string.IsNullOrEmpty(key))EditorPrefs.SetString(Pref("key"),key);else EditorPrefs.DeleteKey(Pref("key"));
+        }
         [MenuItem("Window/MotionAI/Motion Studio")]
         public static void Open()=>GetWindow<MotionStudio>("MotionAI Studio");
-        void OnEnable(){EditorApplication.playModeStateChanged+=PlayModeChanged;}
-        void OnDisable(){EditorApplication.playModeStateChanged-=PlayModeChanged;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}key="";}
-        void PlayModeChanged(PlayModeStateChange state){if(state==PlayModeStateChange.ExitingPlayMode||state==PlayModeStateChange.ExitingEditMode)cancel?.Cancel();}
+        void OnEnable(){LoadSettings();EditorApplication.playModeStateChanged+=PlayModeChanged;}
+        void OnDisable(){SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
+        void PlayModeChanged(PlayModeStateChange state){if(state==PlayModeStateChange.ExitingPlayMode||state==PlayModeStateChange.ExitingEditMode){SaveSettings();cancel?.Cancel();}}
         string T(string en,string ja)=>japanese?ja:en;
         MotionApiClient Client()=>new MotionApiClient(url,string.IsNullOrEmpty(key)?Environment.GetEnvironmentVariable("MOTION_API_KEY"):key){AllowInsecureRemoteHttp=lan};
         GenerationRequest Request()=>new GenerationRequest{Input=prompt,Duration=duration,Steps=steps,Language=inputLanguage,OutputLanguage=outputLanguage};
-        void Configure(){player.baseUrl=url;player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;}
+        void Configure(){player.baseUrl=MotionApiClient.NormalizeBaseUrl(url);player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;}
         async void Run(Func<CancellationToken,Task> work){if(cancel!=null)return;var c=new CancellationTokenSource();cancel=c;status="Working";Repaint();try{await work(c.Token);status="Ready";}catch(OperationCanceledException){status="Cancelled";}catch(Exception e){status=e.Message;Debug.LogException(e);}finally{if(cancel==c)cancel=null;c.Dispose();Repaint();}}
         async void ConnectPose(SharedPoseSession session){try{await session.ConnectAsync();}catch(Exception e){status=e.Message;Repaint();}}
         void Save(string ext,string name,Action<string> write){try{var path=EditorUtility.SaveFilePanel("Save "+ext,"",name,ext);if(!string.IsNullOrEmpty(path))write(path);}catch(Exception e){status=e.Message;}}
-        void OnGUI(){scroll=EditorGUILayout.BeginScrollView(scroll);japanese=EditorGUILayout.ToggleLeft("日本語",japanese);EditorGUILayout.LabelField("MotionAI Studio 0.2.3",EditorStyles.boldLabel);
-            url=EditorGUILayout.TextField("API URL",url);key=EditorGUILayout.PasswordField("Bearer token",key);lan=EditorGUILayout.ToggleLeft(T("Allow trusted LAN HTTP","信頼できるLANでHTTPを許可"),lan);
+        async Task CheckConnection(CancellationToken ct)
+        {
+            var client=Client();
+            try{description="GET "+client.BaseUrl+"/health\n"+(await client.HealthAsync(ct)).ToString();}
+            catch(MotionHttpException e)when(e.StatusCode==404||e.StatusCode==405)
+            {
+                description=e.Message;
+                var models=await client.ModelsAsync(ct);
+                description+="\n\nGET "+client.BaseUrl+"/v1/models\n"+T("Model listing reachable; Engine-specific routes are not verified.","モデル一覧に接続できました．Engine固有APIの接続は未確認です．")+"\n"+models.ToString();
+            }
+        }
+        void OnGUI(){EditorGUI.BeginChangeCheck();scroll=EditorGUILayout.BeginScrollView(scroll);japanese=EditorGUILayout.ToggleLeft("日本語",japanese);EditorGUILayout.LabelField("MotionAI Studio 0.2.4",EditorStyles.boldLabel);
+            url=EditorGUILayout.TextField("API Base URL",url);
+            try{EditorGUILayout.LabelField(T("Resolved base URL","実際のベースURL"),MotionApiClient.NormalizeBaseUrl(url),EditorStyles.wordWrappedLabel);}catch(ArgumentException){EditorGUILayout.HelpBox(T("Enter a valid HTTP(S) base URL.","有効なHTTP(S) URLを入力してください．"),MessageType.Warning);}
+            key=EditorGUILayout.PasswordField("Bearer token",key);
+            bool remember=EditorGUILayout.ToggleLeft(T("Remember token after Editor restart (unencrypted)","Editor再起動後もキーを保存（暗号化なし）"),rememberKey);
+            if(remember&&!rememberKey)remember=EditorUtility.DisplayDialog(T("Save API token?","APIキーを保存しますか？"),T("EditorPrefs is local but not encrypted. Other processes with access to your account may read the token. Use only a restricted motion token.","ローカルのEditorPrefsに平文で保存します．同じユーザ権限のプロセスから読み取れる場合があります．権限を限定したモーションキーだけを使用してください．"),T("Save","保存"),T("Cancel","キャンセル"));
+            rememberKey=remember;
+            if(GUILayout.Button(T("Clear saved token","保存キーを消去"))){key="";rememberKey=false;SaveSettings();}
+            EditorGUILayout.HelpBox(T("Settings are saved automatically per project. Token is kept for this Editor session only unless enabled above. An empty token uses MOTION_API_KEY if set.","設定はプロジェクトごとに自動保存されます．キーは上記を有効にしない限りEditorの起動中のみ保持します．空欄時は環境変数MOTION_API_KEYを使用します．"),MessageType.Info);
+            lan=EditorGUILayout.ToggleLeft(T("Allow trusted LAN HTTP","信頼できるLANでHTTPを許可"),lan);
             inputLanguage=EditorGUILayout.TextField(T("Input language (auto/en/ja)","入力言語 (auto/en/ja)"),inputLanguage);outputLanguage=EditorGUILayout.TextField(T("Output language","出力言語"),outputLanguage);
             if(GUILayout.Button(T("Engine defaults","Engine標準設定")))Run(async ct=>description=(await Client().DefaultsAsync(ct)).ToString());
-            if(GUILayout.Button(T("Check connection","接続確認")))Run(async ct=>description=(await Client().HealthAsync(ct)).ToString());
+            if(GUILayout.Button(T("Check connection","接続確認")))Run(CheckConnection);
+            if(GUILayout.Button(T("Check models","モデル一覧確認")))Run(async ct=>{var c=Client();description="GET "+c.BaseUrl+"/v1/models\n"+(await c.ModelsAsync(ct)).ToString();});
             player=(MotionPlayer)EditorGUILayout.ObjectField(T("Target","対象キャラクター"),player,typeof(MotionPlayer),true);
             if(GUILayout.Button(T("Add/select MotionPlayer on selected Animator","選択中のAnimatorにMotionPlayerを追加・選択"))&&Selection.activeGameObject!=null){var go=Selection.activeGameObject;var anim=go.GetComponent<Animator>();if(anim==null){status="Select a GameObject with Animator";}else{player=go.GetComponent<MotionPlayer>();if(player==null)player=Undo.AddComponent<MotionPlayer>(go);var rig=go.GetComponent<HumanoidRig>();Undo.RecordObject(rig,"Set Animator");rig.animator=anim;EditorUtility.SetDirty(rig);}}
             var targetRig=player!=null?player.GetComponent<HumanoidRig>():null;
@@ -60,7 +99,7 @@ namespace MotionAI.Editor
                 using(new EditorGUI.DisabledScope(targetRig==null||!targetRig.Calibrated||Application.isPlaying)){if(GUILayout.Button(T("Export target-specific .anim","対象モデル専用 .anim を保存"))){try{string path=EditorUtility.SaveFilePanelInProject("Save AnimationClip","motion","anim","Save target-specific transform clip");if(!string.IsNullOrEmpty(path)){var a=MotionClipTools.ToTransformClip(VrmaCodec.Read(vrma),targetRig);AssetDatabase.CreateAsset(a,AssetDatabase.GenerateUniqueAssetPath(path));AssetDatabase.SaveAssets();}}catch(Exception e){status=e.Message;}}}}
             clip=(AnimationClip)EditorGUILayout.ObjectField("AnimationClip",clip,typeof(AnimationClip),false);using(new EditorGUI.DisabledScope(clip==null||targetRig==null||!targetRig.Calibrated||Application.isPlaying)){if(GUILayout.Button(T("Sample clip → VRMA (experimental)","AnimationClip → VRMA（実験的）"))){try{vrma=MotionClipTools.ToVrma(clip,targetRig);status="Converted; save VRMA above";}catch(Exception e){status=e.Message;}}}
             EditorGUILayout.HelpBox(T("Preview: enter Play Mode and select Generate and play or Play loaded VRMA. Exported .anim uses target-specific transform curves, not Humanoid muscle curves.","プレビューはPlay Modeで実行します．.animは対象モデル専用Transformカーブで，Humanoid Muscle形式ではありません．"),MessageType.Info);
-            if(player!=null&&Application.isPlaying){EditorGUILayout.LabelField($"Playing {player.PlaybackTime:F2}/{player.PlaybackDuration:F2}s | Queue {player.QueuedCount} | Buffering {player.IsBuffering}");Repaint();}EditorGUILayout.LabelField(status,EditorStyles.wordWrappedLabel);if(!string.IsNullOrEmpty(description))EditorGUILayout.TextArea(description,GUILayout.MinHeight(80));EditorGUILayout.EndScrollView();
+            if(player!=null&&Application.isPlaying){EditorGUILayout.LabelField($"Playing {player.PlaybackTime:F2}/{player.PlaybackDuration:F2}s | Queue {player.QueuedCount} | Buffering {player.IsBuffering}");Repaint();}EditorGUILayout.LabelField(status,EditorStyles.wordWrappedLabel);if(!string.IsNullOrEmpty(description))EditorGUILayout.TextArea(description,GUILayout.MinHeight(80));EditorGUILayout.EndScrollView();if(EditorGUI.EndChangeCheck())SaveSettings();
         }
     }
 }

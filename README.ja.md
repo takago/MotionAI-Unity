@@ -85,3 +85,10 @@ MITライセンス案です．AIモデル，VRMキャラクター，Unity本体�
 - [共通姿勢仕様](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/pose-stream-v1.md)
 - [自律モーション仕様](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/behavior-v1.md)
 - [REST API](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/api.md)
+
+
+## Studio設定の保存と接続確認（0.2.4）
+
+API Base URL，プロンプト，言語，時間，Steps，SSEなどの設定はプロジェクト単位でEditorPrefsへ自動保存します．キーは既定でEditorの起動中のみ保持し，Play Modeの切替や再コンパイルをまたいで利用できます．再起動後も保持したい場合は「Editor再起動後もキーを保存（暗号化なし）」を有効にしてください．キーはOSのローカル設定に平文保存されるため，権限を限定したキーのみを使用してください．「保存キーを消去」で入力値と保存値を削除できます．空欄時は環境変数 `MOTION_API_KEY` を参照します．
+
+API Base URLにはポート付きURLや `/v1/motions/generations` まで含むURLも入力できます．既知の末尾パスを除去して実際のベースURLを表示します．接続確認で `/health` が404/405の場合は `/v1/models` を確認します．モデル一覧の成功はGatewayへの接続を確認するものであり，Engine固有APIの動作を保証しません．HTTPエラーにはアクセス先を表示します．

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4 — Studio settings and connection diagnostics
+
+- Persist Studio settings per project using EditorPrefs, and retain tokens during the Editor session using SessionState. Optional unencrypted token persistence requires explicit confirmation; clearing the saved token disables persistence.
+- Normalize pasted Engine endpoint URLs, preserve ports and proxy prefixes, show the resolved base URL and include HTTP method/URL in connection errors.
+- Fall back from missing `/health` (404/405) to `/v1/models`, with a separate model-list check and explicit scope warning.
+- Add URL normalization and diagnostics regression tests. Unity compilation and live testing remain pending.
+
 ## 0.2.3 — Unity package import fix
 
 - Remove legacy `optionalUnityReferences` from the test assembly definition to avoid duplicate TestRunner references; retain explicit NUnit, TestRunner and Newtonsoft.Json references.

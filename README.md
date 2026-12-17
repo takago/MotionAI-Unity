@@ -72,3 +72,10 @@ Reviewed against VRM-Motion-Engine 0.14.6 source, commit 8d26aba9f41916e88ff44ab
 With recognition enabled and `behavior-v1` advertised, select Recovery or Autonomous and apply a policy. Manual playback/stop disables behavior. The client reports busy, current motion ID, revision and completion ACK. The Engine handles planning, checkpoints and prefetch; the Unity client does not guarantee seamless behavior or physical correctness. Disconnect/reconnect explicitly on errors; no automatic reconnection. Native WebSockets only (not WebGL). Audio-file generation is supported through REST; live microphone, video capture and Engine admin UI are not implemented. Engine-side Motion LLM is required for translation/autonomous behavior. No administrator key is needed.
 
 See [pose protocol](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/pose-stream-v1.md), [behavior protocol](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/behavior-v1.md) and [REST API](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/api.md). Unity compilation, real Engine requests, WebSocket interoperation and visual retargeting remain unverified.
+
+
+## Studio settings and connectivity (0.2.4)
+
+Studio settings are automatically saved per project in EditorPrefs. Tokens survive assembly reloads within the Editor session using SessionState. To retain a token across Editor restarts, explicitly enable the unencrypted remember option; use only a restricted token. Clear saved token removes the entered and stored token. A blank token falls back to `MOTION_API_KEY`.
+
+The API Base URL accepts an explicit port, proxy prefix, `/v1`, or known full Engine endpoint. The resolved URL is displayed; HTTP errors include the method and URL. Connection check falls back from `/health` on 404/405 to `/v1/models`. A successful model listing does not establish that Engine-specific routes work.
