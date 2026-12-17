@@ -16,6 +16,8 @@ namespace MotionAI
         public string baseUrl="http://127.0.0.1:28003";
         public string generationModel="ardy",recognitionModel="mg-motionllm-m2t";
         public string inputLanguage="auto",outputLanguage="ja";
+        [Tooltip("Disable only for trusted development servers; disabling TLS verification exposes credentials to interception.")]
+        public bool verifyTlsCertificate=true;
         public bool allowTrustedLanHttp, useSse, progressivePlayback, lowLatency, conditionNextPose=true, cacheSeeded;
         [Min(0)]public float crossFadeSeconds=.3f;
         [Range(0,1)]public float weight=1;
@@ -48,7 +50,7 @@ namespace MotionAI
         CancellationTokenSource operation;
         string apiKey;
         public void SetApiKey(string key)=>apiKey=key; // deliberately not serialized
-        public MotionApiClient CreateClient()=>new MotionApiClient(baseUrl,apiKey??Environment.GetEnvironmentVariable("MOTION_API_KEY")){AllowInsecureRemoteHttp=allowTrustedLanHttp};
+        public MotionApiClient CreateClient()=>new MotionApiClient(baseUrl,apiKey??Environment.GetEnvironmentVariable("MOTION_API_KEY")){AllowInsecureRemoteHttp=allowTrustedLanHttp,VerifyTlsCertificate=verifyTlsCertificate};
         void Awake(){Rig=GetComponent<HumanoidRig>();}
         void Check(){if(Rig==null)Rig=GetComponent<HumanoidRig>();if(!Rig.Calibrated)throw new InvalidOperationException("Capture target T-pose in HumanoidRig before playback");}
         void OnDisable(){StopImmediate();}

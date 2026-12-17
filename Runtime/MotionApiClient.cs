@@ -38,6 +38,10 @@ namespace MotionAI
         readonly string root,token;
         public int TimeoutSeconds=180;
         public bool AllowInsecureRemoteHttp;
+        // Diagnostic opt-out for this client only. Never change global TLS policy.
+        public bool VerifyTlsCertificate=true;
+        sealed class DevelopmentCertificateHandler:CertificateHandler
+        {protected override bool ValidateCertificate(byte[] certificateData)=>true;}
         public string BaseUrl=>root;
         // Accept an Engine base URL, /v1, or a known pasted endpoint; preserve a reverse-proxy prefix and explicit port.
         public static string NormalizeBaseUrl(string baseUrl)
@@ -50,18 +54,40 @@ namespace MotionAI
             return u.GetLeftPart(UriPartial.Authority)+path;
         }
         public MotionApiClient(string baseUrl,string apiKey){root=NormalizeBaseUrl(baseUrl);token=apiKey??"";}
-        UnityWebRequest Configure(UnityWebRequest req){var u=new Uri(req.url);if(u.Scheme=="http"&&!u.IsLoopback&&!AllowInsecureRemoteHttp){req.Dispose();throw new InvalidOperationException("Remote HTTP is disabled; use HTTPS or explicitly allow trusted LAN HTTP.");}req.timeout=Math.Max(1,TimeoutSeconds);req.redirectLimit=0;if(token.Length>0)req.SetRequestHeader("Authorization","Bearer "+token);return req;}
+        UnityWebRequest Configure(UnityWebRequest req){var u=new Uri(req.url);if(u.Scheme=="http"&&!u.IsLoopback&&!AllowInsecureRemoteHttp){req.Dispose();throw new InvalidOperationException("Remote HTTP is disabled; use HTTPS or explicitly allow trusted LAN HTTP.");}try{req.timeout=Math.Max(1,TimeoutSeconds);req.redirectLimit=0;
+                if(u.Scheme=="https"&&!VerifyTlsCertificate){req.certificateHandler=new DevelopmentCertificateHandler();req.disposeCertificateHandlerOnDispose=true;}
+                if(token.Length>0)req.SetRequestHeader("Authorization","Bearer "+token);return req;}
+            catch{req.Dispose();throw;}}
         UnityWebRequest JsonRequest(string path,JObject body,DownloadHandler download){var r=new UnityWebRequest(root+path,"POST");r.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(body.ToString(Formatting.None)));r.downloadHandler=download;r.SetRequestHeader("Content-Type","application/json");return Configure(r);}
         static string ErrorMessage(UnityWebRequest req){try{var text=req.downloadHandler?.text;if(!string.IsNullOrEmpty(text)&&text.Length<65536){var j=JObject.Parse(text);return (string)j["error"]?["message"]??req.error;}}catch(Exception){}return req.error;}
         static async Task Send(UnityWebRequest req,CancellationToken ct,Action pump=null)
         {
-            ct.ThrowIfCancellationRequested();var op=req.SendWebRequest();try{while(!op.isDone){ct.ThrowIfCancellationRequested();pump?.Invoke();await Task.Yield();}ct.ThrowIfCancellationRequested();if(req.result!=UnityWebRequest.Result.Success)throw new MotionHttpException(req.responseCode,ErrorMessage(req),req.method+" "+req.url);pump?.Invoke();}catch{if(!op.isDone)req.Abort();throw;}
+            ct.ThrowIfCancellationRequested();var clock=System.Diagnostics.Stopwatch.StartNew();var op=req.SendWebRequest();
+            try{
+                while(!op.isDone){ct.ThrowIfCancellationRequested();
+                    if(clock.Elapsed.TotalSeconds>=req.timeout)throw new TimeoutException("Request timed out after "+req.timeout+" seconds\n"+req.method+" "+req.url);
+                    pump?.Invoke();await Task.Delay(25,ct); // resume on Unity's main synchronization context; avoid a tight yield loop
+                }
+                ct.ThrowIfCancellationRequested();if(req.result!=UnityWebRequest.Result.Success)throw new MotionHttpException(req.responseCode,ErrorMessage(req),req.method+" "+req.url);pump?.Invoke();
+            }catch{if(!op.isDone)req.Abort();throw;}
         }
         public async Task<JObject> HealthAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/health"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
         public async Task<JObject> DefaultsAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/v1/motions/defaults"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
         public async Task<JObject> ModelsAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/v1/models"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
         public Uri PoseSocketUri(){var u=new Uri(root);if(u.Scheme=="http"&&!u.IsLoopback&&!AllowInsecureRemoteHttp)throw new InvalidOperationException("Remote HTTP is disabled");return new UriBuilder(root+"/v1/motions/poses/realtime"){Scheme=u.Scheme=="https"?"wss":"ws"}.Uri;}
-        internal void AuthenticateSocket(System.Net.WebSockets.ClientWebSocket ws){if(token.Length>0)ws.Options.SetRequestHeader("Authorization","Bearer "+token);}
+        internal void AuthenticateSocket(System.Net.WebSockets.ClientWebSocket ws)
+        {
+            if(new Uri(root).Scheme=="https"&&!VerifyTlsCertificate){
+                // Unity's Mono/.NET profiles do not all expose this property. Fail explicitly rather than
+                // disabling verification globally or silently ignoring the requested setting.
+                var property=ws.Options.GetType().GetProperty("RemoteCertificateValidationCallback");
+                if(property==null||!property.CanWrite)throw new PlatformNotSupportedException("This Unity runtime cannot disable TLS verification for an individual WebSocket. Use a trusted CA certificate.");
+                System.Net.Security.RemoteCertificateValidationCallback callback=(sender,certificate,chain,errors)=>true;
+                try{property.SetValue(ws.Options,callback);}
+                catch(Exception e){throw new PlatformNotSupportedException("Could not configure per-WebSocket TLS verification on this Unity runtime. Use a trusted CA certificate.",e);}
+            }
+            if(token.Length>0)ws.Options.SetRequestHeader("Authorization","Bearer "+token);
+        }
         public async Task<byte[]> GenerateAsync(GenerationRequest options,CancellationToken ct=default)
         {using(var r=JsonRequest("/v1/motions/generations",options.ToJson(false),new DownloadHandlerBuffer())){await Send(r,ct);var b=r.downloadHandler.data;if(b==null||b.Length>VrmaCodec.MaxBytes)throw new IOException("Invalid VRMA response size");return b;}}
         public async Task<byte[]> GenerateStreamAsync(GenerationRequest options,Action<JObject> onEvent=null,CancellationToken ct=default)
@@ -83,7 +109,7 @@ namespace MotionAI
         {if(vrma==null||vrma.Length>16*1024*1024)throw new ArgumentException("VRMA must be <=16 MiB");var form=new List<IMultipartFormSection>{new MultipartFormFileSection("file",vrma,"motion.vrma","application/octet-stream"),new MultipartFormDataSection("model",model)};if(!string.IsNullOrWhiteSpace(outputLanguage))form.Add(new MultipartFormDataSection("output_language",outputLanguage));using(var r=Configure(UnityWebRequest.Post(root+"/v1/motions/descriptions",form))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
     }
     public sealed class MotionHttpException:IOException
-    {public long StatusCode {get;} public MotionHttpException(long status,string error,string request=null):base("HTTP "+status+": "+error+(string.IsNullOrEmpty(request)?"":"\n"+request)){StatusCode=status;}}
+    {public long StatusCode {get;} public MotionHttpException(long status,string error,string request=null):base((status<=0?"Transport error (no HTTP response)":"HTTP "+status)+": "+error+(string.IsNullOrEmpty(request)?"":"\n"+request)){StatusCode=status;}}
     // Parses arbitrary HTTP byte boundaries, CRLF, and multi-line SSE data fields.
     public sealed class SseParser
     {

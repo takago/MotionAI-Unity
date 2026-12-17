@@ -11,11 +11,12 @@ namespace MotionAI.Editor
 {
     public sealed class MotionStudio:EditorWindow
     {
-        [SerializeField] MotionPlayer player;[SerializeField] AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose;byte[] vrma;CancellationTokenSource cancel;Vector2 scroll;bool japanese,rememberKey;[NonSerialized] string key="";
+        [SerializeField] MotionPlayer player;[SerializeField] AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose;byte[] vrma;CancellationTokenSource cancel;Vector2 scroll;bool japanese,rememberKey,verifyTls=true;[NonSerialized] string key="";
         enum ConnectionState { Idle, Connecting, Success, Warning, Failure, Cancelled }
         ConnectionState connectionState;
         string connectionSummary="",connectionDetails="",connectionTarget="";
         bool showConnectionDetails;
+        double connectionDeadline;
         Vector2 connectionScroll;
         const string DefaultUrl="http://127.0.0.1:28003";
         string Pref(string name)=>"jp.takago.motionai.studio."+Application.dataPath+"."+name;
@@ -26,25 +27,36 @@ namespace MotionAI.Editor
             duration=Mathf.Clamp(EditorPrefs.GetFloat(Pref("duration"),4),.2f,60);steps=Mathf.Clamp(EditorPrefs.GetInt(Pref("steps"),4),1,10);
             sse=EditorPrefs.GetBool(Pref("sse"),false);progressive=EditorPrefs.GetBool(Pref("progressive"),false);lan=EditorPrefs.GetBool(Pref("lan"),false);fromPose=EditorPrefs.GetBool(Pref("fromPose"),false);japanese=EditorPrefs.GetBool(Pref("japanese"),false);liveRecognition=EditorPrefs.GetBool(Pref("liveRecognition"),false);
             behaviorMode=(BehaviorMode)EditorPrefs.GetInt(Pref("behaviorMode"),0);if(!Enum.IsDefined(typeof(BehaviorMode),behaviorMode))behaviorMode=BehaviorMode.Off;
-            rememberKey=EditorPrefs.GetBool(Pref("rememberKey"),false);
+            rememberKey=EditorPrefs.GetBool(Pref("rememberKey"),false);verifyTls=EditorPrefs.GetBool(Pref("verifyTls"),true);
             key=SessionState.GetString(Pref("sessionKey"),rememberKey?EditorPrefs.GetString(Pref("key"),""):"");
         }
         void SaveSettings()
         {
             EditorPrefs.SetString(Pref("url"),url);EditorPrefs.SetString(Pref("prompt"),prompt);EditorPrefs.SetString(Pref("inputLanguage"),inputLanguage);EditorPrefs.SetString(Pref("outputLanguage"),outputLanguage);EditorPrefs.SetString(Pref("policy"),policy);
             EditorPrefs.SetFloat(Pref("duration"),duration);EditorPrefs.SetInt(Pref("steps"),steps);EditorPrefs.SetBool(Pref("sse"),sse);EditorPrefs.SetBool(Pref("progressive"),progressive);EditorPrefs.SetBool(Pref("lan"),lan);EditorPrefs.SetBool(Pref("fromPose"),fromPose);EditorPrefs.SetBool(Pref("japanese"),japanese);EditorPrefs.SetBool(Pref("liveRecognition"),liveRecognition);EditorPrefs.SetInt(Pref("behaviorMode"),(int)behaviorMode);
-            EditorPrefs.SetBool(Pref("rememberKey"),rememberKey);SessionState.SetString(Pref("sessionKey"),key??"");
+            EditorPrefs.SetBool(Pref("verifyTls"),verifyTls);EditorPrefs.SetBool(Pref("rememberKey"),rememberKey);SessionState.SetString(Pref("sessionKey"),key??"");
             if(rememberKey&&!string.IsNullOrEmpty(key))EditorPrefs.SetString(Pref("key"),key);else EditorPrefs.DeleteKey(Pref("key"));
         }
         [MenuItem("Window/MotionAI/Motion Studio")]
         public static void Open()=>GetWindow<MotionStudio>("MotionAI Studio");
-        void OnEnable(){LoadSettings();EditorApplication.playModeStateChanged+=PlayModeChanged;}
-        void OnDisable(){SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
+        void OnEnable(){LoadSettings();EditorApplication.playModeStateChanged+=PlayModeChanged;EditorApplication.update+=TickPendingRequest;}
+        void OnDisable(){SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
         void PlayModeChanged(PlayModeStateChange state){if(state==PlayModeStateChange.ExitingPlayMode||state==PlayModeStateChange.ExitingEditMode){SaveSettings();cancel?.Cancel();}}
+        void TickPendingRequest()
+        {
+            if(cancel==null)return;
+            // Keep Edit Mode's player loop moving even when Studio is not focused.
+            if(!Application.isPlaying)EditorApplication.QueuePlayerLoopUpdate();
+            if(connectionState==ConnectionState.Connecting&&EditorApplication.timeSinceStartup>=connectionDeadline){
+                connectionDetails+=(connectionDetails.Length==0?"":"\n\n")+"GET "+connectionTarget+"\nConnection check exceeded its deadline.";
+                ConnectionResult(ConnectionState.Failure,T("Connection check timed out.","接続確認がタイムアウトしました．"));
+                cancel.Cancel();
+            }
+        }
         string T(string en,string ja)=>japanese?ja:en;
-        MotionApiClient Client()=>new MotionApiClient(url,string.IsNullOrEmpty(key)?Environment.GetEnvironmentVariable("MOTION_API_KEY"):key){AllowInsecureRemoteHttp=lan};
+        MotionApiClient Client()=>new MotionApiClient(url,string.IsNullOrEmpty(key)?Environment.GetEnvironmentVariable("MOTION_API_KEY"):key){AllowInsecureRemoteHttp=lan,VerifyTlsCertificate=verifyTls};
         GenerationRequest Request()=>new GenerationRequest{Input=prompt,Duration=duration,Steps=steps,Language=inputLanguage,OutputLanguage=outputLanguage};
-        void Configure(){player.baseUrl=MotionApiClient.NormalizeBaseUrl(url);player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;}
+        void Configure(){player.baseUrl=MotionApiClient.NormalizeBaseUrl(url);player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.verifyTlsCertificate=verifyTls;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;}
         async void Run(Func<CancellationToken,Task> work){if(cancel!=null)return;var c=new CancellationTokenSource();cancel=c;status="Working";Repaint();try{await work(c.Token);status="Ready";}catch(OperationCanceledException){status="Cancelled";}catch(Exception e){status=e.Message;Debug.LogException(e);}finally{if(cancel==c)cancel=null;c.Dispose();Repaint();}}
         async void ConnectPose(SharedPoseSession session){try{await session.ConnectAsync();}catch(Exception e){status=e.Message;Repaint();}}
         void Save(string ext,string name,Action<string> write){try{var path=EditorUtility.SaveFilePanel("Save "+ext,"",name,ext);if(!string.IsNullOrEmpty(path))write(path);}catch(Exception e){status=e.Message;}}
@@ -61,6 +73,7 @@ namespace MotionAI.Editor
             if(cancel!=null)return;
             var c=new CancellationTokenSource();cancel=c;
             connectionTarget="";connectionDetails="";connectionScroll=Vector2.zero;showConnectionDetails=false;
+            connectionDeadline=EditorApplication.timeSinceStartup+35;
             ConnectionResult(ConnectionState.Connecting,T("Connecting...","接続中..."));
             try
             {
@@ -86,7 +99,7 @@ namespace MotionAI.Editor
                     catch(MotionHttpException e)when(e.StatusCode==404||e.StatusCode==405)
                     {
                         connectionDetails=e.Message;
-                        connectionTarget=client.BaseUrl+"/v1/models";
+                        connectionTarget=client.BaseUrl+"/v1/models";connectionDeadline=EditorApplication.timeSinceStartup+35;
                         ConnectionResult(ConnectionState.Connecting,T("Checking model list (health endpoint unavailable)...","ヘルスチェックがないため，モデル一覧を確認中..."));
                     }
                 }
@@ -97,9 +110,10 @@ namespace MotionAI.Editor
                 else
                     ConnectionResult(ConnectionState.Warning,T("Endpoint reachable, but response is not a model list.","応答はありますが，モデル一覧の形式ではありません．"));
             }
-            catch(OperationCanceledException){ConnectionResult(ConnectionState.Cancelled,T("Connection check cancelled.","接続確認を中断しました．"));}
+            catch(OperationCanceledException){if(connectionState!=ConnectionState.Failure)ConnectionResult(ConnectionState.Cancelled,T("Connection check cancelled.","接続確認を中断しました．"));}
             catch(Exception e)
             {
+                if(connectionState==ConnectionState.Failure&&c.IsCancellationRequested)return;
                 connectionDetails+=(connectionDetails.Length==0?"":"\n\n")+e.Message;
                 ConnectionResult(ConnectionState.Failure,T("Connection check failed: ","接続確認失敗：")+(e.Message.Split('\n')[0]));
             }
@@ -135,9 +149,11 @@ namespace MotionAI.Editor
                 }
             }
         }
-        void OnGUI(){EditorGUI.BeginChangeCheck();scroll=EditorGUILayout.BeginScrollView(scroll);japanese=EditorGUILayout.ToggleLeft("日本語",japanese);EditorGUILayout.LabelField("MotionAI Studio 0.2.5",EditorStyles.boldLabel);
-            var oldUrl=url;var oldKey=key;var oldLan=lan;
-            using(new EditorGUI.DisabledScope(connectionState==ConnectionState.Connecting)){
+        static bool SameOrigin(string a,string b)
+        {try{return new Uri(MotionApiClient.NormalizeBaseUrl(a)).GetLeftPart(UriPartial.Authority)==new Uri(MotionApiClient.NormalizeBaseUrl(b)).GetLeftPart(UriPartial.Authority);}catch(ArgumentException){return false;}}
+        void OnGUI(){EditorGUI.BeginChangeCheck();scroll=EditorGUILayout.BeginScrollView(scroll);japanese=EditorGUILayout.ToggleLeft("日本語",japanese);EditorGUILayout.LabelField("MotionAI Studio 0.2.6",EditorStyles.boldLabel);
+            var oldUrl=url;var oldKey=key;var oldLan=lan;var oldVerify=verifyTls;
+            using(new EditorGUI.DisabledScope(cancel!=null)){
             url=EditorGUILayout.TextField("API Base URL",url);
             try{EditorGUILayout.LabelField(T("Resolved base URL","実際のベースURL"),MotionApiClient.NormalizeBaseUrl(url),EditorStyles.wordWrappedLabel);}catch(ArgumentException){EditorGUILayout.HelpBox(T("Enter a valid HTTP(S) base URL.","有効なHTTP(S) URLを入力してください．"),MessageType.Warning);}
             key=EditorGUILayout.PasswordField("Bearer token",key);
@@ -147,8 +163,15 @@ namespace MotionAI.Editor
             if(GUILayout.Button(T("Clear saved token","保存キーを消去"))){key="";rememberKey=false;SaveSettings();}
             EditorGUILayout.HelpBox(T("Settings are saved automatically per project. Token is kept for this Editor session only unless enabled above. An empty token uses MOTION_API_KEY if set.","設定はプロジェクトごとに自動保存されます．キーは上記を有効にしない限りEditorの起動中のみ保持します．空欄時は環境変数MOTION_API_KEYを使用します．"),MessageType.Info);
             lan=EditorGUILayout.ToggleLeft(T("Allow trusted LAN HTTP","信頼できるLANでHTTPを許可"),lan);
+            // Never carry a bypass automatically to a different server origin.
+            if(oldUrl!=url&&!SameOrigin(oldUrl,url))verifyTls=true;
+            bool verify=EditorGUILayout.ToggleLeft(T("Verify TLS certificate","TLS証明書を検証する"),verifyTls);
+            if(!verify&&verifyTls)verify=!EditorUtility.DisplayDialog(T("Disable TLS verification?","TLS証明書の検証を無効にしますか？"),T("Development only. The server identity will not be verified and your API token could be intercepted. Use a trusted server/network.","開発・診断専用です．サーバの真正性を確認できず，APIキーが盗まれるおそれがあります．信頼できるサーバ・ネットワークでのみ使用してください．"),T("Disable verification","検証を無効にする"),T("Keep verification","検証を維持"));
+            verifyTls=verify;
+            if(oldVerify!=verifyTls&&player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.verifyTlsCertificate=verifyTls;}
+            if(!verifyTls)EditorGUILayout.HelpBox(T("TLS verification is OFF. Development only. Re-enable when finished. Reconnect any existing pose session to apply changes.","TLS証明書の検証が無効です．開発・診断専用です．終了後は有効に戻してください．設定を変更した場合は姿勢セッションに再接続してください．"),MessageType.Warning);
             }
-            if(connectionState!=ConnectionState.Connecting&&(oldUrl!=url||oldKey!=key||oldLan!=lan)){connectionState=ConnectionState.Idle;connectionDetails="";connectionTarget="";}
+            if(connectionState!=ConnectionState.Connecting&&(oldUrl!=url||oldKey!=key||oldLan!=lan||oldVerify!=verifyTls)){connectionState=ConnectionState.Idle;connectionDetails="";connectionTarget="";}
             inputLanguage=EditorGUILayout.TextField(T("Input language (auto/en/ja)","入力言語 (auto/en/ja)"),inputLanguage);outputLanguage=EditorGUILayout.TextField(T("Output language","出力言語"),outputLanguage);
             using(new EditorGUI.DisabledScope(cancel!=null)){
                 if(GUILayout.Button(T("Check connection","接続確認")))RunConnection(false);

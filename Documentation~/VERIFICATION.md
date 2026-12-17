@@ -35,3 +35,10 @@ Known limits: no compiled/tested Unity binary in this distribution, no Playables
 ## 0.2.2 regression checks
 
 Use corrected mock SSE, enable progressive mode and verify no restart between chunks. Verify that invalid chunks after playback starts stop without restarting from frame zero. Interrupt an initial fade with another motion; verify weight does not jump. Try a clip shorter than crossfade duration and confirm completion only after fade. Confirm tilted character roots cannot accumulate vertical displacement from horizontal locomotion.
+
+## 0.2.6 TLS and timeout checks (not yet run in Unity)
+
+- With a valid CA chain and verification ON, check health and models, then REST/SSE generation and WSS pose.
+- With a self-signed certificate on a trusted test endpoint, verify ON fails; opt out explicitly and check REST/SSE. Check WSS separately; unsupported per-socket callback must report an error.
+- Re-enable verification, reconnect the pose session and confirm invalid certificates fail again. Change origin and verify the checkbox resets to ON. Restart Editor to check project preference persistence.
+- Test unreachable endpoint in Edit Mode: result appears inline, native request timeout or 35-second watchdog per endpoint, no busy-spin. Test cancel and subsequent retry.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6 — TLS diagnostics and request deadlines
+
+- Add default-on TLS verification in Studio and MotionPlayer, with explicit development-only opt-out, warning, per-project persistence and reset when the server origin changes.
+- Apply opt-out per HTTPS request (REST and SSE) and per WSS socket when supported by the runtime; never modify global certificate policy.
+- Use paced request polling, a monotonic deadline, and an Editor update watchdog for connection diagnostics; show transport errors without an HTTP status.
+- Unity compilation, TLS interoperability and Edit Mode timing remain to be verified.
+
 ## 0.2.5 — Inline connection feedback
 
 - Display connection/model checks immediately below their buttons: pending, healthy, partial, failed or cancelled. Show request URL, expandable copyable details and local cancellation.
