@@ -1,6 +1,8 @@
 # Verification checklist / 動作確認
 
-Unity 6 is the target; no CLI is needed. These are test procedures, not passed-test claims.
+Unity 6 is the target; no CLI is needed. These are test procedures, not passed-test claims. See [current validation status](LIMITATIONS.md#validation-status-v046) for reported manual results.
+
+To enable package EditMode tests, merge `"testables": ["jp.takago.motionai"]` into the project's `Packages/manifest.json`, install Unity Test Framework if needed, and open Window → General → Test Runner → EditMode. The package includes codec, SSE, blending, masks, pose conditioning and input-validation tests.
 
 | Step | Procedure | Acceptance criteria |
 |---|---|---|
