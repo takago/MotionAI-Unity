@@ -1,4 +1,4 @@
-# MotionAI-Unity v0.2.7
+# MotionAI-Unity v0.3.0
 
 [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) を Unity 6 から利用するためのオープンソースSDK（技術検証版）です．Unity CLIは不要です．VRMと一般的なHumanoidの骨格を共通の処理で扱います．[English](README.md)
 
@@ -9,9 +9,9 @@
 1. ZIPを展開し，Unity 6 LTSで3Dプロジェクトを開きます．展開したパッケージは `Assets` の外に置いてください．
 2. Window → Package Management → Package Manager → `+` → Install package from disk を選び，展開先の `MotionAI-Unity/package.json` を指定します．
 3. Humanoidとして設定したAnimator付きモデルをシーンに配置します．VRM 1.0を利用する場合はUniVRMを別途導入してください．モデルを持っていない場合は GameObject → MotionAI → Create test humanoid を試してください（簡易人型モデル生成は実験的で，失敗した場合は通常のHumanoidを使用）．
-4. Window → MotionAI → Motion Studio を開きます．対象のAnimatorのGameObjectを選択し，Add/select MotionPlayerを押します．モデルをTポーズ（正面+Z，足元原点）にして Capture current T-pose を押し，シーンを保存します．AポーズをTポーズとして記録しないでください．
-5. Studioの「テスト用人型を作成して選択」（Edit Modeのみ）でも作成できます．Play Modeへの切替時に対象が未指定なら，Hierarchyの選択またはシーン内の唯一の有効なMotionPlayerを選択します．複数の対象がある場合は明示的に選択してください．「生成して再生」の直前に無効理由が表示されます．Play Modeに入り，Open VRMAで展開先 `Samples~/QuickStart/test-wave.vrma` を選択します．Play loaded VRMAで再生します．この確認にはAIサーバもGPUも不要です．
-6. API URLとBearer tokenを入力し，Check connection → Generate and play を試してください．プロンプトは英語（例 `Wave your right hand and then lower it`）にします．API URLには `/v1` を付けても付けなくても構いません．HTTPSを推奨します．リモートHTTPは既定で拒否し，信頼できるLANの場合にのみ明示的に許可できます．
+4. Window → MotionAI → Motion Studio を開き，「モーション」タブでテスト用人型を作成するか，インポートしたHumanoidをHierarchyで選択します．後者では「対象の変更・Tポーズ設定」からHierarchyの選択を使用し，Edit Modeで正しいTポーズ（正面+Z，足元原点）を記録してシーンを保存します．
+5. 「Play Modeを開始」を押し，「ファイル」タブで同梱テストモーションを読み込んで再生します．AIサーバは不要です．Samples~が利用できない場合はQuick Startをインポートして「VRMAを開く」で指定してください．
+6. 「接続」タブでAPI Base URLとBearer tokenを設定し，接続・モデル一覧を確認します．「モーション」タブで指示を入力して生成・再生します．TLS検証は既定で有効です．開発用の無効化設定は「通信・セキュリティ設定」にあります．
 
 ## モックサーバによる確認
 
@@ -98,3 +98,12 @@ v0.2.5では接続確認とモデル一覧確認の結果をボタンの直下�
 ### TLS証明書と接続確認（0.2.6）
 
 「TLS証明書を検証する」は既定でONです．信頼できる開発用サーバに限り，確認ダイアログを経てOFFにできます．設定はプロジェクトごとに保存し，接続先オリジンを変更するとONに戻ります．REST・SSEのHTTPS通信と，ランタイムが個別の証明書コールバックに対応するWSS通信に適用します．非対応のWSSではエラーを表示しますので，信頼できるCA証明書を導入してください．既存の姿勢セッションには再接続が必要です．無効化中はサーバの真正性が確認できず，APIキーの漏えいリスクがあります．開発・診断後はONに戻してください．接続確認は1リクエスト30秒，Editor側の監視は1接続先35秒です．
+
+## Studio 0.3.0の操作
+
+- **モーション**：対象設定，Play Mode開始，指示文の例，動作時間，単発・連続生成．詳細設定は折りたたみ式です．
+- **ファイル**：同梱・外部VRMA，最新生成モーション，再生・反復・保存，認識，テキスト・音声生成，AnimationClip変換．選択中のVRMAはEditorの同一セッション内のドメイン再読み込みに備えてプロジェクトのTempに一時保存します．永続保存には「VRMAを保存」を使用してください．
+- **自律動作**：姿勢セッション，連続認識，立位復帰・自律動作（実験的）．自律動作では連続認識を有効にして接続します．
+- **接続**：URL，キー，通信設定，接続結果，Engine標準設定．
+- 下部の固定ステータス欄に処理名，経過時間，再生進捗，バッファ待ち，待ち行列数を表示し，どのタブでも停止・中断できます．既存のプロジェクト別設定を引き継ぎます．再生設定はEdit Modeでシーンを保存すると保持され，Play Mode中の変更は一時的です．
+- Unityでのコンパイル・描画・ドッキング・実機動作は未検証です．

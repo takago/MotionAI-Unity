@@ -11,11 +11,21 @@ namespace MotionAI.Editor
 {
     public sealed class MotionStudio:EditorWindow
     {
-        [SerializeField] MotionPlayer player;[SerializeField] AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose;byte[] vrma;CancellationTokenSource cancel;Vector2 scroll;bool japanese,rememberKey,verifyTls=true;[NonSerialized] string key="";
+        [SerializeField] MotionPlayer player;[SerializeField] AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose;byte[] vrma;CancellationTokenSource cancel;bool japanese,rememberKey,verifyTls=true;[NonSerialized] string key="";
         enum ConnectionState { Idle, Connecting, Success, Warning, Failure, Cancelled }
         ConnectionState connectionState;
+        bool healthVerified;
         string connectionSummary="",connectionDetails="",connectionTarget="";
         bool showConnectionDetails;
+        enum Page { Motion, Files, Behavior, Connection }
+        [SerializeField] Page page;
+        [SerializeField] bool targetDetails, generationDetails, playbackDetails, securityDetails, clipDetails;
+        bool operationError;
+        string operationName="", streamStatus="", fileName="", connectionKind="", engineDefaults="";
+        byte[] previousPlayerVrma;
+        double operationStarted,nextRepaint;
+        bool continuousOperation;
+        Vector2[] pageScroll=new Vector2[4];
         double connectionDeadline;
         Vector2 connectionScroll;
         const string DefaultUrl="http://127.0.0.1:28003";
@@ -25,7 +35,7 @@ namespace MotionAI.Editor
             url=EditorPrefs.GetString(Pref("url"),DefaultUrl);prompt=EditorPrefs.GetString(Pref("prompt"),"Wave your right hand and then lower it");
             inputLanguage=EditorPrefs.GetString(Pref("inputLanguage"),"auto");outputLanguage=EditorPrefs.GetString(Pref("outputLanguage"),"ja");policy=EditorPrefs.GetString(Pref("policy"),"");
             duration=Mathf.Clamp(EditorPrefs.GetFloat(Pref("duration"),4),.2f,60);steps=Mathf.Clamp(EditorPrefs.GetInt(Pref("steps"),4),1,10);
-            sse=EditorPrefs.GetBool(Pref("sse"),false);progressive=EditorPrefs.GetBool(Pref("progressive"),false);lan=EditorPrefs.GetBool(Pref("lan"),false);fromPose=EditorPrefs.GetBool(Pref("fromPose"),false);japanese=EditorPrefs.GetBool(Pref("japanese"),false);liveRecognition=EditorPrefs.GetBool(Pref("liveRecognition"),false);
+            sse=EditorPrefs.GetBool(Pref("sse"),false);progressive=EditorPrefs.GetBool(Pref("progressive"),false);lan=EditorPrefs.GetBool(Pref("lan"),false);fromPose=EditorPrefs.GetBool(Pref("fromPose"),false);japanese=EditorPrefs.GetBool(Pref("japanese"),Application.systemLanguage==SystemLanguage.Japanese);liveRecognition=EditorPrefs.GetBool(Pref("liveRecognition"),false);
             behaviorMode=(BehaviorMode)EditorPrefs.GetInt(Pref("behaviorMode"),0);if(!Enum.IsDefined(typeof(BehaviorMode),behaviorMode))behaviorMode=BehaviorMode.Off;
             rememberKey=EditorPrefs.GetBool(Pref("rememberKey"),false);verifyTls=EditorPrefs.GetBool(Pref("verifyTls"),true);
             key=SessionState.GetString(Pref("sessionKey"),rememberKey?EditorPrefs.GetString(Pref("key"),""):"");
@@ -39,11 +49,11 @@ namespace MotionAI.Editor
         }
         [MenuItem("Window/MotionAI/Motion Studio")]
         public static void Open()=>GetWindow<MotionStudio>("MotionAI Studio");
-        void OnEnable(){LoadSettings();EditorApplication.playModeStateChanged+=PlayModeChanged;EditorApplication.update+=TickPendingRequest;TryAutoSelectTarget();}
-        void OnDisable(){SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
+        void OnEnable(){minSize=new Vector2(380,600);LoadSettings();RestoreSessionMotion();EditorApplication.playModeStateChanged+=PlayModeChanged;EditorApplication.update+=TickPendingRequest;TryAutoSelectTarget();}
+        void OnDisable(){KeepSessionMotion();SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
         void PlayModeChanged(PlayModeStateChange state)
         {
-            if(state==PlayModeStateChange.ExitingPlayMode||state==PlayModeStateChange.ExitingEditMode){SaveSettings();cancel?.Cancel();}
+            if(state==PlayModeStateChange.ExitingPlayMode||state==PlayModeStateChange.ExitingEditMode){KeepSessionMotion();SaveSettings();cancel?.Cancel();}
             if(state==PlayModeStateChange.EnteredPlayMode||state==PlayModeStateChange.EnteredEditMode){TryAutoSelectTarget();Repaint();}
         }
         static bool IsScenePlayer(MotionPlayer candidate)=>candidate!=null&&candidate.gameObject.scene.IsValid()&&candidate.gameObject.scene.isLoaded;
@@ -63,25 +73,26 @@ namespace MotionAI.Editor
         }
         string PlaybackBlockReason()
         {
-            if(cancel!=null)return T("Another operation is running. Wait for it or cancel it below.","別の処理を実行中です．完了を待つか，下のボタンで中断してください．");
+            if(cancel!=null)return T("Operation running. Use Stop / cancel in the status bar.","処理中です．固定ステータス欄から中断できます．");
             if(!IsScenePlayer(player))return T("No target. Create a test humanoid in Edit Mode or select a scene MotionPlayer above.","対象が未指定です．Edit Modeでテスト人型を作成するか，上でシーン内のMotionPlayerを選択してください．");
             if(!player.isActiveAndEnabled)return T("Target MotionPlayer or its GameObject is disabled.","対象のMotionPlayerまたはGameObjectが無効になっています．");
             var rig=player.GetComponent<HumanoidRig>();
             if(rig==null||!rig.Calibrated)return T("Target is not calibrated. Capture its T-pose in Edit Mode first.","対象のTポーズが未記録です．Edit Modeで記録してください．");
-            if(!Application.isPlaying)return T("Enter Play Mode using Unity's top Play button.","Unity上部の再生ボタンでPlay Modeにしてください．");
+            if(!Application.isPlaying)return T("Enter Play Mode in the Character section.","キャラクター欄からPlay Modeを開始してください．");
             return null;
         }
         void AttachSelectedPlayer()
         {
-            var existing=SelectedPlayer();if(existing!=null){player=existing;status="Target: "+player.name;return;}
+            var existing=SelectedPlayer();if(existing!=null){player=existing;SetResult(T("Target: ","対象：")+player.name);return;}
             var go=Selection.activeGameObject;var anim=go!=null?go.GetComponentInParent<Animator>(true):null;
-            if(anim==null||!anim.gameObject.scene.IsValid()||!anim.gameObject.scene.isLoaded){status=T("Select a scene GameObject with a Humanoid Animator.","シーン内のHumanoid Animator付きGameObjectを選択してください．");return;}
-            if(Application.isPlaying){status=T("Stop Play Mode before adding a MotionPlayer.","MotionPlayerを追加するにはPlay Modeを終了してください．");return;}
-            if(anim.avatar==null||!anim.avatar.isValid||!anim.avatar.isHuman){status=T("Animator needs a valid Humanoid Avatar.","Animatorに有効なHumanoid Avatarが必要です．");return;}
-            player=Undo.AddComponent<MotionPlayer>(anim.gameObject);var rig=player.GetComponent<HumanoidRig>();Undo.RecordObject(rig,"Set Animator");rig.animator=anim;EditorUtility.SetDirty(rig);EditorSceneManager.MarkSceneDirty(anim.gameObject.scene);status="Target: "+player.name;
+            if(anim==null||!anim.gameObject.scene.IsValid()||!anim.gameObject.scene.isLoaded){SetResult(T("Select a scene GameObject with a Humanoid Animator.","シーン内のHumanoid Animator付きGameObjectを選択してください．"),true);return;}
+            if(Application.isPlaying){SetResult(T("Stop Play Mode before adding a MotionPlayer.","MotionPlayerを追加するにはPlay Modeを終了してください．"),true);return;}
+            if(anim.avatar==null||!anim.avatar.isValid||!anim.avatar.isHuman){SetResult(T("Animator needs a valid Humanoid Avatar.","Animatorに有効なHumanoid Avatarが必要です．"),true);return;}
+            player=Undo.AddComponent<MotionPlayer>(anim.gameObject);var rig=player.GetComponent<HumanoidRig>();Undo.RecordObject(rig,"Set Animator");rig.animator=anim;EditorUtility.SetDirty(rig);EditorSceneManager.MarkSceneDirty(anim.gameObject.scene);SetResult(T("Target: ","対象：")+player.name);
         }
         void TickPendingRequest()
         {
+            if(Application.isPlaying||cancel!=null){double now=EditorApplication.timeSinceStartup;if(now>=nextRepaint){nextRepaint=now+.1;Repaint();}}
             if(cancel==null)return;
             // Keep Edit Mode's player loop moving even when Studio is not focused.
             if(!Application.isPlaying)EditorApplication.QueuePlayerLoopUpdate();
@@ -95,9 +106,20 @@ namespace MotionAI.Editor
         MotionApiClient Client()=>new MotionApiClient(url,string.IsNullOrEmpty(key)?Environment.GetEnvironmentVariable("MOTION_API_KEY"):key){AllowInsecureRemoteHttp=lan,VerifyTlsCertificate=verifyTls};
         GenerationRequest Request()=>new GenerationRequest{Input=prompt,Duration=duration,Steps=steps,Language=inputLanguage,OutputLanguage=outputLanguage};
         void Configure(){player.baseUrl=MotionApiClient.NormalizeBaseUrl(url);player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.verifyTlsCertificate=verifyTls;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;}
-        async void Run(Func<CancellationToken,Task> work){if(cancel!=null)return;var c=new CancellationTokenSource();cancel=c;status="Working";Repaint();try{await work(c.Token);status="Ready";}catch(OperationCanceledException){status="Cancelled";}catch(Exception e){status=e.Message;Debug.LogException(e);}finally{if(cancel==c)cancel=null;c.Dispose();Repaint();}}
-        async void ConnectPose(SharedPoseSession session){try{await session.ConnectAsync();}catch(Exception e){status=e.Message;Repaint();}}
-        void Save(string ext,string name,Action<string> write){try{var path=EditorUtility.SaveFilePanel("Save "+ext,"",name,ext);if(!string.IsNullOrEmpty(path))write(path);}catch(Exception e){status=e.Message;}}
+        void SetResult(string message,bool error=false){status=message;operationError=error;operationName="";Repaint();}
+        async void Run(string name,Func<CancellationToken,Task> work,string success,bool continuous=false)
+        {
+            if(cancel!=null)return;
+            var c=new CancellationTokenSource();cancel=c;operationName=name;operationStarted=EditorApplication.timeSinceStartup;
+            operationError=false;continuousOperation=continuous;streamStatus="";status=T("Working...","処理中...");Repaint();
+            try{await work(c.Token);c.Token.ThrowIfCancellationRequested();SetResult(success);}
+            catch(OperationCanceledException){SetResult(T("Cancelled","中断しました．"));}
+            catch(Exception e){SetResult(e.Message,true);Debug.LogException(e);}
+            finally{if(cancel==c)cancel=null;continuousOperation=false;c.Dispose();Repaint();}
+        }
+        async void ConnectPose(SharedPoseSession session){try{await session.ConnectAsync();}catch(Exception e){SetResult(e.Message,true);}}
+        void TryAction(Action action){try{action();}catch(Exception e){SetResult(e.Message,true);Debug.LogException(e);}}
+        void Save(string ext,string name,Action<string> write){TryAction(()=>{var path=EditorUtility.SaveFilePanel("Save "+ext,"",name,ext);if(!string.IsNullOrEmpty(path)){write(path);SetResult(T("Saved: ","保存しました：")+Path.GetFileName(path));}});}
         void ConnectionResult(ConnectionState state,string summary)
         {
             connectionState=state;connectionSummary=summary;Repaint();
@@ -111,6 +133,8 @@ namespace MotionAI.Editor
             if(cancel!=null)return;
             var c=new CancellationTokenSource();cancel=c;
             connectionTarget="";connectionDetails="";connectionScroll=Vector2.zero;showConnectionDetails=false;
+            if(!modelsOnly)healthVerified=false;
+            connectionKind=modelsOnly?T("Models","モデル一覧"):T("Health","接続確認");operationName=connectionKind;operationStarted=EditorApplication.timeSinceStartup;operationError=false;streamStatus="";status=T("Connecting...","接続中...");
             connectionDeadline=EditorApplication.timeSinceStartup+35;
             ConnectionResult(ConnectionState.Connecting,T("Connecting...","接続中..."));
             try
@@ -127,7 +151,7 @@ namespace MotionAI.Editor
                         var healthStatus=health.Value<string>("status");
                         bool engineShape=health["backends"] is JObject;
                         if(healthStatus=="ok"&&engineShape)
-                            ConnectionResult(ConnectionState.Success,T("Connected: Engine reports healthy. Generation and authentication are not tested.","接続成功：Engineは正常です．生成・認証は未確認です．"));
+                        {healthVerified=true;ConnectionResult(ConnectionState.Success,T("Connected: Engine reports healthy. Generation and authentication are not tested.","接続成功：Engineは正常です．生成・認証は未確認です．"));}
                         else if(healthStatus=="degraded"||healthStatus=="unavailable")
                             ConnectionResult(ConnectionState.Warning,T("Server reachable, but backend status: ","サーバに接続しましたが，バックエンド状態：")+healthStatus);
                         else
@@ -155,7 +179,7 @@ namespace MotionAI.Editor
                 connectionDetails+=(connectionDetails.Length==0?"":"\n\n")+e.Message;
                 ConnectionResult(ConnectionState.Failure,T("Connection check failed: ","接続確認失敗：")+(e.Message.Split('\n')[0]));
             }
-            finally{if(cancel==c)cancel=null;c.Dispose();Repaint();}
+            finally{if(cancel==c)cancel=null;c.Dispose();SetResult(connectionSummary,connectionState==ConnectionState.Failure);Repaint();}
         }
         void DrawConnectionResult()
         {
@@ -163,6 +187,7 @@ namespace MotionAI.Editor
             var type=connectionState==ConnectionState.Failure?MessageType.Error:connectionState==ConnectionState.Warning?MessageType.Warning:MessageType.Info;
             using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
+                if(!string.IsNullOrEmpty(connectionKind))EditorGUILayout.LabelField(connectionKind,EditorStyles.miniBoldLabel);
                 if(connectionState==ConnectionState.Success)
                 {
                     var style=new GUIStyle(EditorStyles.wordWrappedLabel){fontStyle=FontStyle.Bold};
@@ -189,88 +214,355 @@ namespace MotionAI.Editor
         }
         static bool SameOrigin(string a,string b)
         {try{return new Uri(MotionApiClient.NormalizeBaseUrl(a)).GetLeftPart(UriPartial.Authority)==new Uri(MotionApiClient.NormalizeBaseUrl(b)).GetLeftPart(UriPartial.Authority);}catch(ArgumentException){return false;}}
-        void OnGUI(){EditorGUI.BeginChangeCheck();scroll=EditorGUILayout.BeginScrollView(scroll);japanese=EditorGUILayout.ToggleLeft("日本語",japanese);EditorGUILayout.LabelField("MotionAI Studio 0.2.7",EditorStyles.boldLabel);
-            var oldUrl=url;var oldKey=key;var oldLan=lan;var oldVerify=verifyTls;
-            using(new EditorGUI.DisabledScope(cancel!=null)){
-            url=EditorGUILayout.TextField("API Base URL",url);
-            try{EditorGUILayout.LabelField(T("Resolved base URL","実際のベースURL"),MotionApiClient.NormalizeBaseUrl(url),EditorStyles.wordWrappedLabel);}catch(ArgumentException){EditorGUILayout.HelpBox(T("Enter a valid HTTP(S) base URL.","有効なHTTP(S) URLを入力してください．"),MessageType.Warning);}
-            key=EditorGUILayout.PasswordField("Bearer token",key);
-            bool remember=EditorGUILayout.ToggleLeft(T("Remember token after Editor restart (unencrypted)","Editor再起動後もキーを保存（暗号化なし）"),rememberKey);
-            if(remember&&!rememberKey)remember=EditorUtility.DisplayDialog(T("Save API token?","APIキーを保存しますか？"),T("EditorPrefs is local but not encrypted. Other processes with access to your account may read the token. Use only a restricted motion token.","ローカルのEditorPrefsに平文で保存します．同じユーザ権限のプロセスから読み取れる場合があります．権限を限定したモーションキーだけを使用してください．"),T("Save","保存"),T("Cancel","キャンセル"));
-            rememberKey=remember;
-            if(GUILayout.Button(T("Clear saved token","保存キーを消去"))){key="";rememberKey=false;SaveSettings();}
-            EditorGUILayout.HelpBox(T("Settings are saved automatically per project. Token is kept for this Editor session only unless enabled above. An empty token uses MOTION_API_KEY if set.","設定はプロジェクトごとに自動保存されます．キーは上記を有効にしない限りEditorの起動中のみ保持します．空欄時は環境変数MOTION_API_KEYを使用します．"),MessageType.Info);
-            lan=EditorGUILayout.ToggleLeft(T("Allow trusted LAN HTTP","信頼できるLANでHTTPを許可"),lan);
-            // Never carry a bypass automatically to a different server origin.
-            if(oldUrl!=url&&!SameOrigin(oldUrl,url))verifyTls=true;
-            bool verify=EditorGUILayout.ToggleLeft(T("Verify TLS certificate","TLS証明書を検証する"),verifyTls);
-            if(!verify&&verifyTls)verify=!EditorUtility.DisplayDialog(T("Disable TLS verification?","TLS証明書の検証を無効にしますか？"),T("Development only. The server identity will not be verified and your API token could be intercepted. Use a trusted server/network.","開発・診断専用です．サーバの真正性を確認できず，APIキーが盗まれるおそれがあります．信頼できるサーバ・ネットワークでのみ使用してください．"),T("Disable verification","検証を無効にする"),T("Keep verification","検証を維持"));
-            verifyTls=verify;
-            if(oldVerify!=verifyTls&&player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.verifyTlsCertificate=verifyTls;}
-            if(!verifyTls)EditorGUILayout.HelpBox(T("TLS verification is OFF. Development only. Re-enable when finished. Reconnect any existing pose session to apply changes.","TLS証明書の検証が無効です．開発・診断専用です．終了後は有効に戻してください．設定を変更した場合は姿勢セッションに再接続してください．"),MessageType.Warning);
+        string SessionMotionPath()
+        {
+            string id=SessionState.GetString(Pref("motionTempId"),"");
+            if(!Guid.TryParseExact(id,"N",out _)){id=Guid.NewGuid().ToString("N");SessionState.SetString(Pref("motionTempId"),id);}
+            return Path.Combine(Path.GetDirectoryName(Application.dataPath),"Temp","MotionAIStudio-"+id+".vrma");
+        }
+        void KeepSessionMotion()
+        {
+            if(vrma==null)return;
+            try{string path=SessionMotionPath();Directory.CreateDirectory(Path.GetDirectoryName(path));File.WriteAllBytes(path,vrma);SessionState.SetString(Pref("motionTempName"),fileName??"VRMA");}
+            catch(Exception e){Debug.LogWarning("MotionAI temporary motion: "+e.Message);}
+        }
+        void RestoreSessionMotion()
+        {
+            if(vrma!=null)return;
+            try{string path=SessionMotionPath();if(File.Exists(path)&&new FileInfo(path).Length<=VrmaCodec.MaxBytes){var b=File.ReadAllBytes(path);VrmaCodec.Read(b);vrma=b;fileName=SessionState.GetString(Pref("motionTempName"),"VRMA");}}
+            catch(Exception e){Debug.LogWarning("MotionAI temporary motion: "+e.Message);}
+        }
+        // Layout: fixed navigation and status, with independent scroll positions per task.
+        void Go(Page next){page=next;GUI.FocusControl(null);Repaint();}
+        void Heading(string title,string hint=null)
+        {
+            EditorGUILayout.LabelField(title,EditorStyles.boldLabel);
+            if(!string.IsNullOrEmpty(hint))EditorGUILayout.LabelField(hint,EditorStyles.wordWrappedLabel);
+        }
+        bool Button(string text, bool primary=false, bool enabled=true)
+        {
+            using(new EditorGUI.DisabledScope(!enabled))
+                return GUILayout.Button(text,primary?new GUIStyle(GUI.skin.button){fontStyle=FontStyle.Bold}:GUI.skin.button,GUILayout.Height(primary?32:24));
+        }
+        void Notice(string text,MessageType type=MessageType.Info)=>EditorGUILayout.HelpBox(text,type);
+        void Gap()=>GUILayout.Space(7);
+        bool TargetLocked=>cancel!=null||(IsScenePlayer(player)&&Application.isPlaying&&(player.IsBusy||(player.GetComponent<SharedPoseSession>()?.Running??false)));
+        HumanoidRig TargetRig=>IsScenePlayer(player)?player.GetComponent<HumanoidRig>():null;
+        MotionPlayer observedPlayer;
+        void ObserveLatest()
+        {
+            if(!Application.isPlaying||!IsScenePlayer(player))return;
+            if(observedPlayer!=player){observedPlayer=player;previousPlayerVrma=player.LastVrma;return;}
+            var latest=player.LastVrma;
+            if(latest==null||ReferenceEquals(latest,previousPlayerVrma))return;
+            previousPlayerVrma=latest;if(page==Page.Motion||continuousOperation){vrma=latest;fileName=T("Last motion","最新モーション");}
+        }
+        void CancelOrStop()
+        {
+            cancel?.Cancel();
+            if(IsScenePlayer(player)&&Application.isPlaying)player.Stop();
+            if(cancel==null)SetResult(T("Playback stopped.","再生を停止しました．"));
+        }
+        void DrawHeader()
+        {
+            using(new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("MotionAI Studio",EditorStyles.boldLabel);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label("0.3.0",EditorStyles.miniLabel);
+                if(GUILayout.Button(japanese?"EN":"日本語",EditorStyles.miniButton,GUILayout.Width(55))){japanese=!japanese;SaveSettings();}
             }
-            if(connectionState!=ConnectionState.Connecting&&(oldUrl!=url||oldKey!=key||oldLan!=lan||oldVerify!=verifyTls)){connectionState=ConnectionState.Idle;connectionDetails="";connectionTarget="";}
-            inputLanguage=EditorGUILayout.TextField(T("Input language (auto/en/ja)","入力言語 (auto/en/ja)"),inputLanguage);outputLanguage=EditorGUILayout.TextField(T("Output language","出力言語"),outputLanguage);
-            using(new EditorGUI.DisabledScope(cancel!=null)){
-                if(GUILayout.Button(T("Check connection","接続確認")))RunConnection(false);
-                if(GUILayout.Button(T("Check models","モデル一覧確認")))RunConnection(true);
+            var names=new[]{T("Motion","モーション"),T("Files","ファイル"),T("Behavior","自律動作"),T("Connection","接続")};
+            var next=(Page)GUILayout.Toolbar((int)page,names,GUILayout.Height(27));
+            if(next!=page)Go(next);
+            using(new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+            {
+                GUILayout.Label(Application.isPlaying?"Play Mode":"Edit Mode",EditorStyles.miniBoldLabel,GUILayout.Width(75));
+                GUILayout.FlexibleSpace();
+                var connectionLabel=connectionState==ConnectionState.Connecting?T("Connecting…","接続中…"):connectionState==ConnectionState.Failure?T("Connection error","接続エラー"):healthVerified?T("Connected","接続済み"):connectionState==ConnectionState.Warning?T("Check result","接続結果あり"):T("Not checked","接続未確認");
+                if(GUILayout.Button(connectionLabel,EditorStyles.miniButton))Go(Page.Connection);
             }
-            DrawConnectionResult();
-            using(new EditorGUI.DisabledScope(cancel!=null)){if(GUILayout.Button(T("Engine defaults","Engine標準設定")))Run(async ct=>description=(await Client().DefaultsAsync(ct)).ToString());}
-            EditorGUILayout.Space();EditorGUILayout.LabelField(T("Playback target","再生対象"),EditorStyles.boldLabel);
+        }
+        void DrawFooter()
+        {
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using(new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Label(IsScenePlayer(player)?player.name:T("No target","対象なし"),EditorStyles.miniBoldLabel,GUILayout.ExpandWidth(true));
+                    using(new EditorGUI.DisabledScope(cancel==null&&(!Application.isPlaying||!IsScenePlayer(player))))
+                        if(GUILayout.Button(T("Stop / cancel","停止・中断"),GUILayout.Width(105),GUILayout.Height(24)))CancelOrStop();
+                }
+                if(Application.isPlaying&&IsScenePlayer(player))
+                {
+                    var label=player.IsBuffering?T("Buffering","バッファ待ち"):player.IsGenerating?T("Generating","生成中"):player.IsPlaying?T("Playing","再生中"):T("Idle","待機中");
+                    if(continuousOperation)label=T("Continuous · ","連続 · ")+label;
+                    if(player.PlaybackDuration>0)
+                    {
+                        var rect=GUILayoutUtility.GetRect(1,18,GUILayout.ExpandWidth(true));
+                        EditorGUI.ProgressBar(rect,Mathf.Clamp01(player.PlaybackTime/player.PlaybackDuration),$"{label}  {player.PlaybackTime:F1} / {player.PlaybackDuration:F1}s  |  {T("Queue","待ち")}: {player.QueuedCount}");
+                    }
+                    else GUILayout.Label(label,EditorStyles.miniLabel);
+                    if(!string.IsNullOrEmpty(player.CurrentPrompt))EditorGUILayout.LabelField(player.CurrentPrompt,EditorStyles.wordWrappedLabel);
+                }
+                if(cancel!=null)
+                {
+                    string elapsed=(EditorApplication.timeSinceStartup-operationStarted).ToString("F1");
+                    EditorGUILayout.LabelField(operationName+"  ·  "+elapsed+"s",EditorStyles.wordWrappedLabel);
+                    if(!string.IsNullOrEmpty(streamStatus))EditorGUILayout.LabelField(streamStatus,EditorStyles.wordWrappedLabel);
+                }
+                else if(status!="Ready"&&!string.IsNullOrEmpty(status))
+                {
+                    // Keep the fixed footer compact; long messages remain available in a details dialog.
+                    var first=status.Split('\n')[0];
+                    if(first.Length>110)first=first.Substring(0,110)+"…";
+                    using(new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.LabelField((operationError?T("Error: ","エラー："):"")+first,EditorStyles.wordWrappedLabel);
+                        if(GUILayout.Button(T("Details","詳細"),GUILayout.Width(52)))EditorUtility.DisplayDialog(T("Last operation","直近の処理"),status,"OK");
+                    }
+                }
+            }
+        }
+        void DrawTarget()
+        {
+            Heading(T("1. Character","1．キャラクター"));
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using(new EditorGUI.DisabledScope(TargetLocked))
+                {
+                    EditorGUILayout.LabelField(T("Playback target","再生対象"),EditorStyles.miniLabel);
+                    var next=(MotionPlayer)EditorGUILayout.ObjectField(player,typeof(MotionPlayer),true);
+                    if(next!=player){player=next;previousPlayerVrma=player!=null?player.LastVrma:null;}
+                    if(!IsScenePlayer(player))
+                    {
+                        if(Button(T("Create test character","テスト用人型を作成"),true,!EditorApplication.isPlayingOrWillChangePlaymode))TryAction(()=>{player=TestHumanoid.CreateForStudio();SetResult(T("Test character created.","テスト用人型を作成しました．"));});
+                        if(Button(T("Use selected character","Hierarchyの選択を使用")))TryAction(AttachSelectedPlayer);
+                        Notice(Application.isPlaying?T("Stop Play Mode to create a character, or select an existing MotionPlayer.","人型を作成する場合はPlay Modeを終了してください．既存のMotionPlayerも選択できます．"):T("No character yet. Create a test character or use an imported Humanoid.","対象がありません．テスト用人型を作るか，インポートしたHumanoidを選択してください．"));
+                    }
+                    targetDetails=EditorGUILayout.Foldout(targetDetails,T("Target setup / T-pose","対象の変更・Tポーズ設定"),true);
+                    if(targetDetails)
+                    {
+                        if(IsScenePlayer(player)&&Button(T("Use selected character","Hierarchyの選択を使用")))TryAction(AttachSelectedPlayer);
+                        if(Button(T("Find unique scene target","シーン内の対象を検索")))TryAction(()=>{var selected=SelectedPlayer();var list=ScenePlayers();if(selected!=null)player=selected;else if(list.Length==1)player=list[0];else throw new InvalidOperationException(list.Length==0?T("No active MotionPlayer.","有効なMotionPlayerがありません．"):T("Multiple targets. Select one in Hierarchy.","対象が複数あります．Hierarchyで選択してください．"));});
+                        if(IsScenePlayer(player)&&Button(T("Create another test character","別のテスト用人型を作成"),false,!EditorApplication.isPlayingOrWillChangePlaymode))TryAction(()=>{player=TestHumanoid.CreateForStudio();SetResult(T("Test character created.","テスト用人型を作成しました．"));});
+                        if(Button(T("Capture T-pose","現在のTポーズを記録"),false,TargetRig!=null&&!EditorApplication.isPlayingOrWillChangePlaymode))CapturePose();
+                    }
+                }
+                if(TargetRig!=null&&!TargetRig.Calibrated)
+                {
+                    Notice(T("T-pose is missing. Put the model in a genuine T-pose, facing +Z, before capturing.","Tポーズが未記録です．モデルを+Z向きの正しいTポーズにしてから記録してください．"),MessageType.Warning);
+                    if(!targetDetails&&Button(T("Capture T-pose","現在のTポーズを記録"),false,!EditorApplication.isPlayingOrWillChangePlaymode&&!TargetLocked))CapturePose();
+                }
+                if(TargetLocked)EditorGUILayout.LabelField(T("Stop playback / disconnect pose before changing the target.","対象の変更には再生停止・姿勢接続の切断が必要です．"),EditorStyles.wordWrappedLabel);
+                if(!Application.isPlaying&&IsScenePlayer(player)&&TargetRig!=null&&TargetRig.Calibrated)
+                {
+                    if(Button(T("Enter Play Mode","Play Modeを開始"),true,cancel==null&&!EditorApplication.isPlayingOrWillChangePlaymode)){SaveSettings();EditorApplication.isPlaying=true;}
+                }
+                else if(Application.isPlaying&&Button(T("Exit Play Mode","Play Modeを終了"),false,cancel==null))EditorApplication.isPlaying=false;
+            }
+        }
+        void CapturePose()=>TryAction(()=>{var rig=TargetRig;if(rig==null)return;Undo.RecordObject(rig,"Capture T-pose");rig.CaptureTPose();EditorUtility.SetDirty(rig);EditorSceneManager.MarkSceneDirty(rig.gameObject.scene);SetResult(T("T-pose captured. Save the scene.","Tポーズを記録しました．シーンを保存してください．"));});
+        void DrawMotion()
+        {
+            DrawTarget();Gap();
+            Heading(T("2. Motion","2．モーション"));
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using(new EditorGUI.DisabledScope(cancel!=null))
+                {
+                    prompt=EditorGUILayout.TextArea(prompt,GUILayout.MinHeight(64));
+                    using(new EditorGUILayout.HorizontalScope())
+                    {
+                        if(Button(T("Wave","手を振る"))){prompt=T("Wave your right hand, then lower it.","右手を振ってから腕を下ろす．");SaveSettings();}
+                        if(Button(T("Bow","お辞儀"))){prompt=T("Bow politely and stand upright.","丁寧にお辞儀してから立ち姿勢に戻る．");SaveSettings();}
+                        if(Button(T("Dance","ダンス"))){prompt=T("Dance with rhythmic arm movements.","両腕をリズミカルに動かしながら踊る．");SaveSettings();}
+                    }
+                    EditorGUILayout.LabelField(T("Duration (seconds)","動作時間（秒）"),EditorStyles.miniLabel);
+                    duration=Mathf.Clamp(EditorGUILayout.FloatField(duration),.2f,60);
+                }
+                string block=PlaybackBlockReason();
+                string reason=block??(string.IsNullOrWhiteSpace(prompt)?T("Enter a motion prompt.","モーション指示を入力してください．"):null);
+                if(reason!=null)Notice(reason,MessageType.Warning);
+                if(connectionState==ConnectionState.Idle||connectionState==ConnectionState.Failure)
+                    if(Button(T("Configure / check server connection","サーバ接続を設定・確認")))Go(Page.Connection);
+                if(!verifyTls)EditorGUILayout.LabelField(T("TLS verification OFF (development only)","TLS検証OFF（開発専用）"),EditorStyles.wordWrappedLabel);
+                if(Button(T("Generate and play","生成して再生"),true,reason==null))Run(T("Generating motion","モーション生成"),async ct=>{Configure();await player.GenerateAndPlayAsync(prompt,duration,steps,fromCurrentPose:fromPose);vrma=player.LastVrma;previousPlayerVrma=vrma;fileName=T("Generated motion","生成モーション");},T("Motion generated; playback started.","生成完了・再生を開始しました．"));
+                if(Button(T("Continuous generation","連続生成を開始"),false,reason==null))Run(T("Continuous generation","連続生成"),async ct=>{Configure();await player.StartContinuousAsync(prompt,duration,steps);},T("Continuous generation ended.","連続生成が終了しました．"),true);
+                EditorGUILayout.LabelField(T("Continuous: creates new motions repeatedly until stopped.","連続生成：停止するまで新しい動作を生成します．"),EditorStyles.wordWrappedLabel);
+                if(vrma!=null&&Button(T("Open motion files →","生成モーションの保存・反復再生 →")))Go(Page.Files);
+                generationDetails=EditorGUILayout.Foldout(generationDetails,T("Advanced generation","生成の詳細設定"),true);
+                if(generationDetails)DrawGenerationSettings();
+            }
+            Gap();Heading(T("3. Playback settings","3．再生設定"));
+            playbackDetails=EditorGUILayout.Foldout(playbackDetails,T("Speed, blend, body region, movement","速度・ブレンド・身体部位・移動方式"),true);
+            if(playbackDetails)DrawPlaybackSettings();
+            if(operationError&&!string.IsNullOrEmpty(status))Notice(status,MessageType.Error);
+        }
+        void DrawGenerationSettings()
+        {
             using(new EditorGUI.DisabledScope(cancel!=null))
             {
-                player=(MotionPlayer)EditorGUILayout.ObjectField(T("Target (MotionPlayer)","対象キャラクター (MotionPlayer)"),player,typeof(MotionPlayer),true);
-                if(GUILayout.Button(T("Add/select MotionPlayer on selected Animator","選択中のAnimatorにMotionPlayerを追加・選択")))AttachSelectedPlayer();
-                if(GUILayout.Button(T("Find target in scene","シーン内の再生対象を検索")))
+                steps=EditorGUILayout.IntSlider("Steps",steps,1,10);
+                inputLanguage=EditorGUILayout.TextField(T("Input language","入力言語"),inputLanguage);
+                outputLanguage=EditorGUILayout.TextField(T("Output language","出力言語"),outputLanguage);
+                sse=EditorGUILayout.ToggleLeft(T("Use SSE streaming","SSEストリーミング"),sse);
+                using(new EditorGUI.DisabledScope(!sse))progressive=EditorGUILayout.ToggleLeft(T("Progressive playback (experimental)","逐次再生（実験的）"),progressive);
+                if(!sse)progressive=false;
+                fromPose=EditorGUILayout.ToggleLeft(T("Condition on current pose (single generation)","現在姿勢を条件にする（単発生成）"),fromPose);
+                EditorGUILayout.LabelField(T("Continuous generation uses the target's next-pose conditioning setting.","連続生成の姿勢条件は再生設定で指定します．"),EditorStyles.wordWrappedLabel);
+            }
+        }
+        void DrawPlaybackSettings()
+        {
+            if(!IsScenePlayer(player)){Notice(T("Select a character first.","先に対象を選択してください．"));return;}
+            // SerializedObject provides Undo, dirty tracking and prefab overrides in Edit Mode.
+            var serialized=new SerializedObject(player);serialized.Update();
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                Prop(serialized,"speed",T("Speed","再生速度"));
+                Prop(serialized,"crossFadeSeconds",T("Crossfade (seconds)","遷移時間（秒）"));
+                Prop(serialized,"weight",T("Blend weight","ブレンド重み"));
+                Prop(serialized,"bodyRegion",T("Body region","身体部位"));
+                Prop(serialized,"blend",T("Blend mode","ブレンド方式"));
+                Prop(serialized,"movement",T("Movement","移動方式"));
+                Prop(serialized,"holdLastPose",T("Hold last pose","最終姿勢を維持"));
+                using(new EditorGUI.DisabledScope(cancel!=null))Prop(serialized,"conditionNextPose",T("Condition next motion","連続生成の姿勢条件"));
+                Prop(serialized,"prebufferSeconds",T("Prebuffer (seconds)","先読みバッファ（秒）"));
+            }
+            serialized.ApplyModifiedProperties();
+            EditorGUILayout.LabelField(Application.isPlaying?T("Play Mode changes are temporary.","Play Mode中の変更は一時的です．"):T("Save the scene to retain these character settings.","設定を保持するにはシーンを保存してください．"),EditorStyles.wordWrappedLabel);
+        }
+        static void Prop(SerializedObject obj,string name,string label){var prop=obj.FindProperty(name);if(prop!=null)EditorGUILayout.PropertyField(prop,new GUIContent(label));}
+        void LoadVrma(string path)
+        {
+            if(new FileInfo(path).Length>VrmaCodec.MaxBytes)throw new IOException("VRMA too large");
+            var bytes=File.ReadAllBytes(path);VrmaCodec.Read(bytes);vrma=bytes;fileName=Path.GetFileName(path);SetResult(T("Loaded: ","読み込みました：")+fileName);
+        }
+        void DrawFiles()
+        {
+            Heading(T("Motion files","モーションファイル"),T("Generate, load, replay, recognize or export a VRMA.","VRMAの生成・読み込み・再生・認識・書き出しを行います．"));
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using(new EditorGUI.DisabledScope(cancel!=null))
                 {
-                    var selected=SelectedPlayer();var candidates=ScenePlayers();
-                    if(selected!=null)player=selected;else if(candidates.Length==1)player=candidates[0];
-                    else status=candidates.Length==0?T("No active MotionPlayer found.","有効なMotionPlayerがありません．"):T("Multiple targets found. Select one in Hierarchy, then click Add/select.","複数の対象があります．Hierarchyで選び，追加・選択を押してください．");
+                    if(Button(T("Open VRMA…","VRMAを開く…"),true))TryAction(()=>{var path=EditorUtility.OpenFilePanel("VRMA","","vrma");if(!string.IsNullOrEmpty(path))LoadVrma(path);});
+                    if(Button(T("Load bundled test motion","同梱テストモーションを読み込む")))TryAction(()=>{var package=UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/jp.takago.motionai/package.json");if(package==null)throw new IOException("Package path unavailable");LoadVrma(Path.Combine(package.resolvedPath,"Samples~","QuickStart","test-wave.vrma"));});
+                    if(Button(T("Use latest generated motion","最新の生成モーションを使用"),false,IsScenePlayer(player)&&player.LastVrma!=null)){vrma=player.LastVrma;previousPlayerVrma=vrma;fileName=T("Last motion","最新モーション");SetResult(T("Latest motion selected.","最新モーションを選択しました．"));}
                 }
-                using(new EditorGUI.DisabledScope(Application.isPlaying||EditorApplication.isPlayingOrWillChangePlaymode))
+                if(vrma!=null)EditorGUILayout.LabelField((string.IsNullOrEmpty(fileName)?"VRMA":fileName)+$"  ({vrma.Length/1024f:F1} KiB)",EditorStyles.wordWrappedLabel);
+                else Notice(T("No VRMA loaded.","VRMAが読み込まれていません．"));
+                var reason=PlaybackBlockReason();
+                if(vrma!=null&&reason!=null){Notice(reason,MessageType.Warning);if(Button(T("Set up playback target","再生対象を設定")))Go(Page.Motion);}
+                using(new EditorGUILayout.HorizontalScope())
                 {
-                    if(GUILayout.Button(T("Create and select test humanoid","テスト用人型を作成して選択")))
-                    {try{player=TestHumanoid.CreateForStudio();status="Target: "+player.name;}catch(Exception e){status=e.Message;Debug.LogException(e);}}
+                    if(Button(T("Play","再生"),true,vrma!=null&&reason==null))TryAction(()=>{player.PlayVrma(vrma);previousPlayerVrma=vrma;SetResult(T("Playback started.","再生を開始しました．"));});
+                    if(Button(T("Loop","反復再生"),false,vrma!=null&&reason==null))TryAction(()=>{player.PlayVrma(vrma,true);previousPlayerVrma=vrma;SetResult(T("Loop playback started.","反復再生を開始しました．"));});
+                }
+                if(Button(T("Save VRMA…","VRMAを保存…"),false,vrma!=null&&cancel==null))Save("vrma","motion",p=>File.WriteAllBytes(p,vrma));
+                if(Button(T("Recognize motion","モーションを認識"),false,vrma!=null&&cancel==null))Run(T("Recognizing motion","モーション認識"),async ct=>{var j=await Client().DescribeAsync(vrma,ct:ct,outputLanguage:outputLanguage);description=j.Value<string>("text")??j.ToString();},T("Recognition completed.","認識が完了しました．"));
+                if(!string.IsNullOrEmpty(description)){EditorGUILayout.LabelField(T("Recognition result","認識結果"),EditorStyles.boldLabel);EditorGUILayout.SelectableLabel(description,EditorStyles.wordWrappedLabel,GUILayout.MinHeight(48),GUILayout.Height(Mathf.Clamp(EditorStyles.wordWrappedLabel.CalcHeight(new GUIContent(description),Mathf.Max(100,position.width-45)),48,180)));if(Button(T("Copy recognition result","認識結果をコピー")))EditorGUIUtility.systemCopyBuffer=description;}
+            }
+            Gap();Heading(T("Generate without playback","再生せずに生成"));
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using(new EditorGUI.DisabledScope(cancel!=null))
+                {
+                    prompt=EditorGUILayout.TextArea(prompt,GUILayout.MinHeight(50));
+                    duration=Mathf.Clamp(EditorGUILayout.FloatField(T("Duration (seconds)","動作時間（秒）"),duration),.2f,60);
+                    if(Button(T("Generate VRMA","VRMAを生成"),true,!string.IsNullOrWhiteSpace(prompt)))Run(T("Generating VRMA","VRMA生成"),async ct=>{var r=Request();var rig=TargetRig;if(fromPose&&rig!=null&&rig.Calibrated)r.InitialPose=rig.CapturePose();var b=sse?await Client().GenerateStreamAsync(r,j=>{streamStatus=j.Value<string>("type")??"stream";Repaint();},ct):await Client().GenerateAsync(r,ct);VrmaCodec.Read(b);vrma=b;fileName=T("Generated motion","生成モーション");},T("VRMA generated. Ready to save or play.","VRMAを生成しました．保存・再生できます．"));
+                    if(Button(T("Generate from WAV audio…","WAV音声から生成…")))TryAction(()=>{var path=EditorUtility.OpenFilePanel("Audio file","","wav");if(!string.IsNullOrEmpty(path))Run(T("Generating from audio","音声から生成"),async ct=>{if(new FileInfo(path).Length>16*1024*1024)throw new IOException("Audio exceeds 16 MiB");var rig=TargetRig;Pose initial=fromPose&&rig!=null&&rig.Calibrated?rig.CapturePose():null;var b=await Client().GenerateVoiceAsync(File.ReadAllBytes(path),Path.GetFileName(path),steps,inputLanguage,outputLanguage,initialPose:initial,ct:ct);VrmaCodec.Read(b);vrma=b;fileName=Path.GetFileNameWithoutExtension(path)+".vrma";},T("Audio motion generated.","音声モーションを生成しました．"));});
+                    if(Button(T("Generation settings →","生成設定を開く"))){generationDetails=true;Go(Page.Motion);}
                 }
             }
-            if(IsScenePlayer(player))EditorGUILayout.HelpBox(T("Target: ","再生対象：")+player.name,MessageType.Info);
-            else EditorGUILayout.HelpBox(T("No scene MotionPlayer selected. To test without a model, leave Play Mode and click Create and select test humanoid.","再生対象が未指定です．モデルがない場合はPlay Modeを終了し，「テスト用人型を作成して選択」を押してください．"),MessageType.Warning);
-            EditorGUILayout.LabelField(T("Last operation: ","直近の処理：")+status,EditorStyles.wordWrappedLabel);
-            var targetRig=player!=null?player.GetComponent<HumanoidRig>():null;
-            using(new EditorGUI.DisabledScope(targetRig==null||Application.isPlaying)){if(GUILayout.Button(T("Capture current T-pose","現在のTポーズを記録"))){try{Undo.RecordObject(targetRig,"Capture T-pose");targetRig.CaptureTPose();EditorUtility.SetDirty(targetRig);if(targetRig.gameObject.scene.IsValid())EditorSceneManager.MarkSceneDirty(targetRig.gameObject.scene);status="T-pose captured";}catch(Exception e){status=e.Message;}}}
-            if(targetRig!=null&&!targetRig.Calibrated)EditorGUILayout.HelpBox(T("Put model in T-pose before capture.","モデルをTポーズにしてから記録してください．"),MessageType.Warning);
-            EditorGUILayout.LabelField(T("Motion prompt","モーション指示"));prompt=EditorGUILayout.TextArea(prompt,GUILayout.MinHeight(55));duration=EditorGUILayout.Slider(T("Duration","動作時間"),duration,.2f,60);steps=EditorGUILayout.IntSlider("Steps",steps,1,10);sse=EditorGUILayout.Toggle("SSE",sse);progressive=EditorGUILayout.ToggleLeft(T("Experimental progressive playback","途中チャンク再生（実験的）"),progressive);fromPose=EditorGUILayout.ToggleLeft(T("Condition on current pose","現在の姿勢を条件にする"),fromPose);
-            var playbackBlock=PlaybackBlockReason();
-            EditorGUILayout.HelpBox(playbackBlock??T("Playback ready: ","再生準備完了：")+player.name,playbackBlock==null?MessageType.Info:MessageType.Warning);
-            if(cancel!=null&&GUILayout.Button(T("Cancel current operation","実行中の処理を中断"))){cancel.Cancel();if(player!=null&&Application.isPlaying)player.Stop();}
-            using(new EditorGUI.DisabledScope(cancel!=null)){if(GUILayout.Button(T("Generate VRMA","VRMAを生成")))Run(async ct=>{var r=Request();if(fromPose&&targetRig!=null&&targetRig.Calibrated)r.InitialPose=targetRig.CapturePose();vrma=sse?await Client().GenerateStreamAsync(r,j=>{status=j.Value<string>("type")??"stream";Repaint();},ct):await Client().GenerateAsync(r,ct);VrmaCodec.Read(vrma);});
-                using(new EditorGUI.DisabledScope(playbackBlock!=null)){if(GUILayout.Button(T("Generate and play","生成して再生")))Run(async ct=>{Configure();await player.GenerateAndPlayAsync(prompt,duration,steps,fromCurrentPose:fromPose);vrma=player.LastVrma;});if(GUILayout.Button(T("Continuous generation","連続生成")))Run(async ct=>{Configure();await player.StartContinuousAsync(prompt,duration,steps);});}}
-            EditorGUILayout.LabelField(T("Last operation: ","直近の処理：")+status,EditorStyles.wordWrappedLabel);
-            using(new EditorGUI.DisabledScope(cancel!=null)){if(GUILayout.Button(T("Generate VRMA from audio file","音声ファイルからVRMAを生成"))){var path=EditorUtility.OpenFilePanel("Audio file","", "wav");if(!string.IsNullOrEmpty(path))Run(async ct=>{if(new FileInfo(path).Length>16*1024*1024)throw new IOException("Audio exceeds 16 MiB");Pose initial=fromPose&&targetRig!=null&&targetRig.Calibrated?targetRig.CapturePose():null;vrma=await Client().GenerateVoiceAsync(File.ReadAllBytes(path),Path.GetFileName(path),steps,inputLanguage,outputLanguage,initialPose:initial,ct:ct);});}}
-            EditorGUILayout.Space();EditorGUILayout.LabelField(T("Engine shared pose / behavior","Engine 共通姿勢・自律動作"),EditorStyles.boldLabel);
-            using(new EditorGUI.DisabledScope(!Application.isPlaying||player==null)){
-                var session=player!=null?player.GetComponent<SharedPoseSession>():null;
-                using(new EditorGUI.DisabledScope(session!=null&&session.Running)){liveRecognition=EditorGUILayout.ToggleLeft(T("Live recognition (opt-in)","連続認識を有効化"),liveRecognition);
-                    if(GUILayout.Button(T("Connect shared pose","姿勢セッション接続"))&&player!=null){try{Configure();if(session==null)session=player.gameObject.AddComponent<SharedPoseSession>();session.recognize=liveRecognition;session.outputLanguage=outputLanguage;ConnectPose(session);}catch(Exception e){status=e.Message;}}}
-                if(session!=null){EditorGUILayout.LabelField(session.Status);if(!string.IsNullOrEmpty(session.Caption))EditorGUILayout.HelpBox(session.Caption,MessageType.Info);
-                    if(GUILayout.Button(T("Disconnect pose","姿勢セッション切断")))session.Disconnect();
-                    behaviorMode=(BehaviorMode)EditorGUILayout.EnumPopup(T("Behavior mode","自律モード"),behaviorMode);policy=EditorGUILayout.TextField(T("Policy","行動指針"),policy);
-                    using(new EditorGUI.DisabledScope(!session.Connected)){if(GUILayout.Button(T("Apply behavior","自律モード適用"))){try{session.SetBehavior(behaviorMode,policy);}catch(Exception e){status=e.Message;}}}
-                    EditorGUILayout.LabelField(T("Active mode","現在のモード")+": "+session.mode);
-                    if(session.BehaviorStatus!=null)EditorGUILayout.LabelField(session.BehaviorStatus.Value<string>("current_prompt")??"",EditorStyles.wordWrappedLabel);
+            Gap();clipDetails=EditorGUILayout.Foldout(clipDetails,T("AnimationClip conversion","AnimationClip変換"),true);
+            if(clipDetails)
+            {
+                var rig=TargetRig;bool canConvert=rig!=null&&rig.Calibrated&&!EditorApplication.isPlayingOrWillChangePlaymode&&cancel==null;
+                Notice(T("Requires a calibrated target in Edit Mode. Exported .anim uses target-specific Transform curves, not Humanoid muscle curves.","Edit ModeでTポーズ記録済みの対象が必要です．.animは対象専用Transformカーブであり，Humanoid Muscle形式ではありません．"));
+                if(Button(T("Export target-specific .anim…","対象専用 .anim を保存…"),false,canConvert&&vrma!=null))TryAction(()=>{var path=EditorUtility.SaveFilePanelInProject("Save AnimationClip","motion","anim","Save target-specific transform clip");if(!string.IsNullOrEmpty(path)){var a=MotionClipTools.ToTransformClip(VrmaCodec.Read(vrma),rig);AssetDatabase.CreateAsset(a,AssetDatabase.GenerateUniqueAssetPath(path));AssetDatabase.SaveAssets();SetResult(T("AnimationClip saved.","AnimationClipを保存しました．"));}});
+                clip=(AnimationClip)EditorGUILayout.ObjectField("AnimationClip",clip,typeof(AnimationClip),false);
+                if(Button(T("Convert clip to VRMA (experimental)","Clip → VRMA（実験的）"),false,canConvert&&clip!=null))TryAction(()=>{vrma=MotionClipTools.ToVrma(clip,rig);fileName=clip.name+".vrma";SetResult(T("Converted. Save VRMA above.","変換しました．上のVRMA保存を押してください．"));});
+            }
+            if(operationError)Notice(status,MessageType.Error);
+        }
+        void DrawBehavior()
+        {
+            Heading(T("Shared pose session","共通姿勢セッション"),T("Send the character pose to Engine for recognition and autonomous behavior.","キャラクターの姿勢をEngineに送り，認識や自律動作に利用します．"));
+            var session=IsScenePlayer(player)?player.GetComponent<SharedPoseSession>():null;
+            var reason=PlaybackBlockReason();
+            if(reason!=null&&(session==null||!session.Running)){Notice(reason,MessageType.Warning);if(Button(T("Set up playback target","再生対象を設定")))Go(Page.Motion);}
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using(new EditorGUI.DisabledScope((session!=null&&session.Running)||cancel!=null))liveRecognition=EditorGUILayout.ToggleLeft(T("Enable live motion recognition","連続モーション認識を有効にする"),liveRecognition);
+                if(Button(T("Connect pose session","姿勢セッションを接続"),true,reason==null&&(session==null||!session.Running)))TryAction(()=>{Configure();if(session==null)session=player.gameObject.AddComponent<SharedPoseSession>();session.recognize=liveRecognition;session.outputLanguage=outputLanguage;ConnectPose(session);});
+                if(session!=null)
+                {
+                    Notice(session.Status,session.Status.StartsWith("Error")?MessageType.Error:MessageType.Info);
+                    if(Button(T("Disconnect","姿勢セッションを切断"),false,session.Running))session.Disconnect();
+                    if(!string.IsNullOrEmpty(session.Caption)){Heading(T("Recognition","認識結果"));Notice(session.Caption);}
                 }
             }
-            if(GUILayout.Button(T("Stop / cancel","停止・中断"))){cancel?.Cancel();if(player!=null&&Application.isPlaying)player.Stop();}
-            if(GUILayout.Button(T("Open VRMA","VRMAを開く"))){try{var path=EditorUtility.OpenFilePanel("VRMA","","vrma");if(!string.IsNullOrEmpty(path)){if(new FileInfo(path).Length>VrmaCodec.MaxBytes)throw new IOException("VRMA too large");var b=File.ReadAllBytes(path);VrmaCodec.Read(b);vrma=b;status="Loaded";}}catch(Exception e){status=e.Message;}}
-            if(player!=null&&Application.isPlaying&&player.LastVrma!=null&&GUILayout.Button(T("Use last generated VRMA","最新の生成VRMAを取得")))vrma=player.LastVrma;
-            using(new EditorGUI.DisabledScope(vrma==null)){using(new EditorGUI.DisabledScope(PlaybackBlockReason()!=null)){if(GUILayout.Button(T("Play loaded VRMA","読み込んだVRMAを再生"))){try{player.PlayVrma(vrma);}catch(Exception e){status=e.Message;}}if(GUILayout.Button(T("Loop loaded VRMA","読み込んだVRMAを反復再生"))){try{player.PlayVrma(vrma,true);}catch(Exception e){status=e.Message;}}}
-                if(GUILayout.Button(T("Save VRMA","VRMAを保存")))Save("vrma","motion",p=>File.WriteAllBytes(p,vrma));
-                using(new EditorGUI.DisabledScope(cancel!=null)){if(GUILayout.Button(T("Recognize motion","モーション認識")))Run(async ct=>{var j=await Client().DescribeAsync(vrma,ct:ct,outputLanguage:outputLanguage);description=j.Value<string>("text")??j.ToString();});}
-                using(new EditorGUI.DisabledScope(targetRig==null||!targetRig.Calibrated||Application.isPlaying)){if(GUILayout.Button(T("Export target-specific .anim","対象モデル専用 .anim を保存"))){try{string path=EditorUtility.SaveFilePanelInProject("Save AnimationClip","motion","anim","Save target-specific transform clip");if(!string.IsNullOrEmpty(path)){var a=MotionClipTools.ToTransformClip(VrmaCodec.Read(vrma),targetRig);AssetDatabase.CreateAsset(a,AssetDatabase.GenerateUniqueAssetPath(path));AssetDatabase.SaveAssets();}}catch(Exception e){status=e.Message;}}}}
-            clip=(AnimationClip)EditorGUILayout.ObjectField("AnimationClip",clip,typeof(AnimationClip),false);using(new EditorGUI.DisabledScope(clip==null||targetRig==null||!targetRig.Calibrated||Application.isPlaying)){if(GUILayout.Button(T("Sample clip → VRMA (experimental)","AnimationClip → VRMA（実験的）"))){try{vrma=MotionClipTools.ToVrma(clip,targetRig);status="Converted; save VRMA above";}catch(Exception e){status=e.Message;}}}
-            EditorGUILayout.HelpBox(T("Preview: enter Play Mode and select Generate and play or Play loaded VRMA. Exported .anim uses target-specific transform curves, not Humanoid muscle curves.","プレビューはPlay Modeで実行します．.animは対象モデル専用Transformカーブで，Humanoid Muscle形式ではありません．"),MessageType.Info);
-            if(player!=null&&Application.isPlaying){EditorGUILayout.LabelField($"Playing {player.PlaybackTime:F2}/{player.PlaybackDuration:F2}s | Queue {player.QueuedCount} | Buffering {player.IsBuffering}");Repaint();}EditorGUILayout.LabelField(status,EditorStyles.wordWrappedLabel);if(!string.IsNullOrEmpty(description))EditorGUILayout.TextArea(description,GUILayout.MinHeight(80));EditorGUILayout.EndScrollView();if(EditorGUI.EndChangeCheck())SaveSettings();
+            Gap();Heading(T("Autonomous behavior (experimental)","自律動作（実験的）"));
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                var modes=new[]{T("Off","停止"),T("Recovery","立位復帰"),T("Autonomous","自律動作")};
+                behaviorMode=(BehaviorMode)EditorGUILayout.Popup(T("Mode","モード"),(int)behaviorMode,modes);
+                EditorGUILayout.LabelField(T("Behavior policy","行動指針"));policy=EditorGUILayout.TextArea(policy,GUILayout.MinHeight(50));
+                bool ready=session!=null&&session.Connected&&session.SupportsBehavior&&(behaviorMode==BehaviorMode.Off||(session.recognize&&session.IsFresh));
+                if(!ready)Notice(T("For autonomous behavior, connect with live recognition enabled and wait for a fresh pose acknowledgement.","自律動作には連続認識を有効にして接続し，新しい姿勢ACKを待つ必要があります．"));
+                if(Button(T("Apply behavior","自律モードを適用"),true,ready&&cancel==null))TryAction(()=>{session.SetBehavior(behaviorMode,policy);SetResult(T("Behavior request sent.","自律モードの要求を送信しました．"));});
+                if(session!=null&&session.Connected){EditorGUILayout.LabelField(T("Active mode","現在のモード"),modes[(int)session.mode]);if(session.BehaviorStatus!=null)EditorGUILayout.LabelField(session.BehaviorStatus.Value<string>("current_prompt")??"",EditorStyles.wordWrappedLabel);}
+            }
+            if(operationError)Notice(status,MessageType.Error);
+        }
+        void DrawConnection()
+        {
+            Heading(T("Server connection","サーバ接続"));
+            var oldUrl=url;var oldKey=key;var oldLan=lan;var oldVerify=verifyTls;
+            using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using(new EditorGUI.DisabledScope(cancel!=null))
+                {
+                    EditorGUILayout.LabelField("API Base URL",EditorStyles.miniLabel);url=EditorGUILayout.TextField(url);
+                    try{var resolved=MotionApiClient.NormalizeBaseUrl(url);if(resolved!=url)EditorGUILayout.LabelField(T("Resolved: ","接続先：")+resolved,EditorStyles.wordWrappedLabel);}catch(ArgumentException){Notice(T("Enter a valid HTTP(S) base URL.","有効なHTTP(S) URLを入力してください．"),MessageType.Warning);}
+                    EditorGUILayout.LabelField("Bearer token",EditorStyles.miniLabel);key=EditorGUILayout.PasswordField(key);
+                    bool remember=EditorGUILayout.ToggleLeft(T("Remember token (unencrypted)","キーを永続保存（暗号化なし）"),rememberKey);
+                    if(remember&&!rememberKey)remember=EditorUtility.DisplayDialog(T("Save API token?","APIキーを保存しますか？"),T("EditorPrefs is not encrypted. Use a restricted motion token.","EditorPrefsに平文で保存します．権限を限定したモーションキーを使用してください．"),T("Save","保存"),T("Cancel","キャンセル"));
+                    rememberKey=remember;if(Button(T("Clear token","キーを消去"))){key="";rememberKey=false;SaveSettings();}
+                    if(oldUrl!=url&&!SameOrigin(oldUrl,url))verifyTls=true;
+                    securityDetails=EditorGUILayout.Foldout(securityDetails,T("Security settings","通信・セキュリティ設定")+(verifyTls?" (TLS ON)":" (TLS OFF)"),true);
+                    if(securityDetails)
+                    {
+                        lan=EditorGUILayout.ToggleLeft(T("Allow trusted LAN HTTP","信頼できるLANのHTTPを許可"),lan);
+                        bool verify=EditorGUILayout.ToggleLeft(T("Verify TLS certificate","TLS証明書を検証する"),verifyTls);
+                        if(!verify&&verifyTls)verify=!EditorUtility.DisplayDialog(T("Disable TLS verification?","TLS証明書の検証を無効にしますか？"),T("Development only. The server identity is not verified and your token could be intercepted.","開発・診断専用です．サーバの真正性が確認できず，APIキーを盗まれる危険があります．"),T("Disable verification","検証を無効にする"),T("Keep verification","検証を維持"));
+                        verifyTls=verify;
+                    }
+                    if(!verifyTls)Notice(T("TLS verification is OFF. Development only.","TLS証明書の検証が無効です．開発・診断専用です．"),MessageType.Warning);
+                }
+                bool changed=oldUrl!=url||oldKey!=key||oldLan!=lan||oldVerify!=verifyTls;
+                if(changed){SetResult(T("Connection settings changed; check again.","接続設定を変更しました．再確認してください．"));connectionState=ConnectionState.Idle;healthVerified=false;connectionDetails="";connectionTarget="";engineDefaults="";if(IsScenePlayer(player)&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.verifyTlsCertificate=verifyTls;}}
+                if(Button(T("Check connection","接続確認"),true,cancel==null))RunConnection(false);
+                if(Button(T("Check models","モデル一覧確認"),false,cancel==null))RunConnection(true);
+                DrawConnectionResult();
+                EditorGUILayout.LabelField(T("Saved automatically per project. Blank token uses MOTION_API_KEY, if set.","設定はプロジェクトごとに自動保存されます．キー空欄時はMOTION_API_KEYを使用します．"),EditorStyles.wordWrappedLabel);
+            }
+            Gap();Heading(T("Engine configuration","Engine設定"));
+            if(Button(T("Read Engine defaults","Engine標準設定を取得"),false,cancel==null))Run(T("Reading Engine defaults","標準設定を取得"),async ct=>engineDefaults=(await Client().DefaultsAsync(ct)).ToString(),T("Engine defaults received.","Engine標準設定を取得しました．"));
+            if(!string.IsNullOrEmpty(engineDefaults)){EditorGUILayout.SelectableLabel(engineDefaults,EditorStyles.wordWrappedLabel,GUILayout.MinHeight(100),GUILayout.Height(150));if(Button(T("Copy defaults","標準設定をコピー")))EditorGUIUtility.systemCopyBuffer=engineDefaults;}
+            if(operationError&&connectionState!=ConnectionState.Failure)Notice(status,MessageType.Error);
+        }
+        void OnGUI()
+        {
+            ObserveLatest();EditorGUI.BeginChangeCheck();
+            DrawHeader();
+            var drawnPage=page;
+            pageScroll[(int)drawnPage]=EditorGUILayout.BeginScrollView(pageScroll[(int)drawnPage],GUILayout.ExpandHeight(true));
+            switch(drawnPage){case Page.Motion:DrawMotion();break;case Page.Files:DrawFiles();break;case Page.Behavior:DrawBehavior();break;case Page.Connection:DrawConnection();break;}
+            EditorGUILayout.EndScrollView();
+            DrawFooter();
+            if(EditorGUI.EndChangeCheck())SaveSettings();
         }
     }
 }

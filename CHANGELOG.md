@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — Studio redesign
+
+- Separate Motion, Files, Behavior and Connection tasks; keep a fixed playback/status footer with Stop / cancel.
+- Add guided target setup, Play Mode controls, example prompts, collapsible advanced controls and direct scene-component playback settings.
+- Add bundled test motion loading, explicit file selection and temporary Editor-session VRMA recovery across domain reloads.
+- Retain project settings, security defaults, all prior API workflows and runtime code. Unity compilation and GUI verification pending.
+
 ## 0.2.7 — Playback target setup
 
 - Show playback prerequisites and the last operation beside generation controls; distinguish missing target, disabled component, missing T-pose, Edit Mode and an outstanding operation.

@@ -1,4 +1,4 @@
-# MotionAI-Unity 0.2.7
+# MotionAI-Unity 0.3.0
 
 An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
 
@@ -9,9 +9,9 @@ An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](ht
 1. Create/open a Unity 6 LTS 3D project. Extract the ZIP outside the project's `Assets` directory. Keep the extracted package directory in place.
 2. Window > Package Management > Package Manager > `+` > Install package from disk (wording may vary). Select `MotionAI-Unity/package.json`. Newtonsoft JSON is the sole declared dependency.
 3. For an imported model, select its **Humanoid Animator** GameObject. For a VRM 1.0 model, install UniVRM separately and import the model. For a model-free test, try GameObject > MotionAI > Create test humanoid (experimental procedural AvatarBuilder fixture; use a real Humanoid if Unity rejects it).
-4. Window > MotionAI > Motion Studio. Add/select MotionPlayer on selected Animator. In Edit Mode, place the model in a genuine T-pose, facing Unity +Z, with root at feet, and capture the T-pose. Save the scene. Imported A-poses are not interchangeable with T-poses. Avoid optimized hierarchies that hide required transforms.
-5. Studio also has **Create and select test humanoid** in Edit Mode and **Find target in scene**. If the target is missing on entering Play Mode, Studio selects the Hierarchy selection or the unique active scene MotionPlayer; for multiple targets, select one explicitly. A message next to Generate and play explains why it is disabled. Enter Play Mode. Open `Samples~/QuickStart/test-wave.vrma` from the extracted package, or import Quick Start from Package Manager Samples. Click Play loaded VRMA. This requires no API or GPU.
-6. Enter server base URL (e.g. `http://127.0.0.1:28003` or an HTTPS URL), and Bearer token in the Studio. Check connection; Generate and play with an English prompt. The server can be on a separate computer. Remote HTTP is disabled by default; allow trusted LAN HTTP explicitly only if you understand that it sends the token in plaintext. HTTPS uses Unity's normal certificate validation by default. For trusted development servers only, Studio's **Verify TLS certificate** checkbox can be disabled after confirmation. This is not a fix for an invalid certificate chain; it exposes credentials to interception. Do not use public application builds with an embedded privileged key.
+4. Open Window > MotionAI > Motion Studio. Use the Motion tab to create a test character or select an imported Humanoid. For an imported character, select it in Hierarchy, open Target setup / T-pose, and use the selected character. Capture a genuine T-pose in Edit Mode, facing Unity +Z, root at the feet; save the scene. Avoid optimized hierarchies hiding required transforms.
+5. Click Enter Play Mode in the Motion tab. In Files, click Load bundled test motion and Play. No AI server is needed. If the installed package excludes Samples~, import Quick Start and use Open VRMA instead.
+6. In Connection, set the API base URL and Bearer token, then check connection and models. Return to Motion, enter a prompt and click Generate and play. TLS verification is on by default; the development-only opt-out is under Security settings. Remote HTTP is off by default. Use only restricted tokens and never embed privileged credentials in a public application.
 
 For a deterministic server mock: run `python3 Tools/mock_server.py --port 28003` from the package directory (Python standard library only; stop any existing service on that port or choose another port). It returns a synthetic two-second animation, SSE and a dummy description, not AI inference. The mock listens on localhost only.
 
@@ -85,3 +85,12 @@ In 0.2.5, connection and model-list results appear immediately below the check b
 ### TLS diagnostics (0.2.6)
 
 TLS verification is enabled by default and the Studio setting is saved per project. Changing the server origin resets verification to enabled. The opt-out affects only this client’s HTTPS requests (including SSE) and WSS connections where per-socket callbacks are supported. If a runtime cannot configure the WSS callback, the pose connection fails explicitly; install a trusted CA instead. Reconnect existing pose sessions after changing settings. Runtime code can set `MotionPlayer.verifyTlsCertificate` or `MotionApiClient.VerifyTlsCertificate`. Never disable verification in a public build. Check connection uses a 30-second request deadline and an Editor watchdog (35 seconds per endpoint).
+
+## Studio 0.3.0
+
+- **Motion:** character setup, Play Mode, sample prompts, duration, Generate and play, continuous generation. Advanced generation and playback settings are collapsible.
+- **Files:** bundled or local VRMA, latest generated motion, play/loop/save, recognition, text/audio generation without playback, experimental AnimationClip conversion. The last selected motion is temporarily kept in the project's Temp directory for Editor-session domain reloads; use Save VRMA for durable storage.
+- **Behavior:** shared pose connection, live recognition, recovery/autonomous modes; experimental. Enable recognition before connecting for autonomous behavior.
+- **Connection:** URL, token, optional security settings, check results and Engine defaults.
+- The fixed footer displays operation name, elapsed time, playback progress, buffering and queue count. Stop / cancel is available on all tabs. Per-project EditorPrefs settings and token policies remain unchanged. Character playback settings are serialized on the scene component in Edit Mode; Play Mode changes are temporary.
+- Unity compilation, docking, theme rendering and live behavior of this redesign are pending user verification.
