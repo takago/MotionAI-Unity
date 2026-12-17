@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7 — Playback target setup
+
+- Show playback prerequisites and the last operation beside generation controls; distinguish missing target, disabled component, missing T-pose, Edit Mode and an outstanding operation.
+- Create and select the synthetic test humanoid directly in Studio in Edit Mode; find a selected or unique scene MotionPlayer and recover a missing target on mode changes. Never choose arbitrarily between multiple targets.
+- Unity Editor compilation and playback of this revision still require verification.
+
 ## 0.2.6 — TLS diagnostics and request deadlines
 
 - Add default-on TLS verification in Studio and MotionPlayer, with explicit development-only opt-out, warning, per-project persistence and reset when the server origin changes.

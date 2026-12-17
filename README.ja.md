@@ -1,4 +1,4 @@
-# MotionAI-Unity v0.2.3
+# MotionAI-Unity v0.2.7
 
 [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) を Unity 6 から利用するためのオープンソースSDK（技術検証版）です．Unity CLIは不要です．VRMと一般的なHumanoidの骨格を共通の処理で扱います．[English](README.md)
 
@@ -10,7 +10,7 @@
 2. Window → Package Management → Package Manager → `+` → Install package from disk を選び，展開先の `MotionAI-Unity/package.json` を指定します．
 3. Humanoidとして設定したAnimator付きモデルをシーンに配置します．VRM 1.0を利用する場合はUniVRMを別途導入してください．モデルを持っていない場合は GameObject → MotionAI → Create test humanoid を試してください（簡易人型モデル生成は実験的で，失敗した場合は通常のHumanoidを使用）．
 4. Window → MotionAI → Motion Studio を開きます．対象のAnimatorのGameObjectを選択し，Add/select MotionPlayerを押します．モデルをTポーズ（正面+Z，足元原点）にして Capture current T-pose を押し，シーンを保存します．AポーズをTポーズとして記録しないでください．
-5. Play Modeに入り，Open VRMAで展開先 `Samples~/QuickStart/test-wave.vrma` を選択します．Play loaded VRMAで再生します．この確認にはAIサーバもGPUも不要です．
+5. Studioの「テスト用人型を作成して選択」（Edit Modeのみ）でも作成できます．Play Modeへの切替時に対象が未指定なら，Hierarchyの選択またはシーン内の唯一の有効なMotionPlayerを選択します．複数の対象がある場合は明示的に選択してください．「生成して再生」の直前に無効理由が表示されます．Play Modeに入り，Open VRMAで展開先 `Samples~/QuickStart/test-wave.vrma` を選択します．Play loaded VRMAで再生します．この確認にはAIサーバもGPUも不要です．
 6. API URLとBearer tokenを入力し，Check connection → Generate and play を試してください．プロンプトは英語（例 `Wave your right hand and then lower it`）にします．API URLには `/v1` を付けても付けなくても構いません．HTTPSを推奨します．リモートHTTPは既定で拒否し，信頼できるLANの場合にのみ明示的に許可できます．
 
 ## モックサーバによる確認
