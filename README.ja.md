@@ -1,4 +1,4 @@
-# MotionAI-Unity v0.4.4
+# MotionAI-Unity v0.4.5
 
 [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) を Unity 6 から利用するためのオープンソースSDK（技術検証版）です．Unity CLIは不要です．VRMと一般的なHumanoidの骨格を共通の処理で扱います．[English](README.md)
 

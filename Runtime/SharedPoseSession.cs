@@ -28,7 +28,19 @@ namespace MotionAI
         public JObject BehaviorStatus {get;private set;}
         public bool Connected=>SessionId!=null;
         public bool Running=>life!=null;
-        public bool IsFresh=>Connected&&ackAt>=0&&Time.realtimeSinceStartupAsDouble-ackAt<.75;
+        public double PoseAckAge=>ackAt<0?double.PositiveInfinity:Math.Max(0,Time.realtimeSinceStartupAsDouble-ackAt);
+        public bool IsFresh=>Connected&&PoseAckAge<.75;
+        public long PoseFramesCaptured=>seq;
+        public long PoseFramesSent {get;private set;}
+        public long LastAcknowledgedSequence=>lastAckSeq;
+        public int AcceptedMotions {get;private set;}
+        public int FinishedMotions {get;private set;}
+        public int RejectedMotions {get;private set;}
+        public string LastRejection {get;private set;}="";
+        public string LastBehaviorError {get;private set;}="";
+        public string LastModeChange {get;private set;}="";
+        public double StageAge=>stageAt<0?0:Math.Max(0,Time.realtimeSinceStartupAsDouble-stageAt);
+        double stageAt=-1;
         public bool SupportsBehavior {get;private set;}
         public bool SupportsPrefetch {get;private set;}
         public event Action<JObject> Message;
@@ -44,11 +56,11 @@ namespace MotionAI
         public void SetBehavior(BehaviorMode value,string policy="")
         {
             if(value!=BehaviorMode.Off&&(!IsFresh||!SupportsBehavior||!sessionRecognizes))throw new InvalidOperationException("Connect with recognition enabled to an Engine supporting behavior-v1 first");
-            if((policy??"").Length>2000)throw new ArgumentException("Behavior policy exceeds 2000 characters");InterruptOwned();revision++;mode=value;Policy=policy??"";nextControl=0;
+            if((policy??"").Length>2000)throw new ArgumentException("Behavior policy exceeds 2000 characters");InterruptOwned();revision++;mode=value;Policy=policy??"";nextControl=0;BehaviorStatus=null;stageAt=-1;LastBehaviorError="";LastModeChange="explicit_mode_change";
         }
-        void Manual(){if(mode!=BehaviorMode.Off||ownsMotion){Ack("stopped");revision++;mode=BehaviorMode.Off;nextControl=0;}}
-        void InterruptOwned(){if(!ownsMotion)return;Ack("stopped");player.Stop();}
-        void Finished(){if(ownsMotion){Ack("finished");nextControl=0;}}
+        void Manual(){if(mode!=BehaviorMode.Off||ownsMotion){Ack("stopped");revision++;mode=BehaviorMode.Off;nextControl=0;BehaviorStatus=null;stageAt=-1;LastModeChange="manual_motion_or_stop";}}
+        void InterruptOwned(){if(!ownsMotion)return;Ack("stopped");player.StopEngineMotion();}
+        void Finished(){if(ownsMotion){FinishedMotions++;Ack("finished");nextControl=0;}}
         void Ack(string status){if(!ownsMotion)return;QueueAck(playingId,playingRevision,status);ownsMotion=false;playingId=null;}
         void QueueAck(string id,long rev,string status){if(controls.Count>=32)throw new IOException("Control queue full");controls.Enqueue(new JObject{["type"]="behavior_ack",["id"]=id,["revision"]=rev,["status"]=status});}
         public void Disconnect(){if(life==null)return;InterruptOwned();mode=BehaviorMode.Off;userDisconnect=true;life.Cancel();socket?.Abort();SessionId=null;ackAt=-1;Status="Disconnected";}
@@ -56,7 +68,7 @@ namespace MotionAI
         {
             if(life!=null)throw new InvalidOperationException("Session already running or closing");
             if(player==null)player=GetComponent<MotionPlayer>();var rig=player.GetComponent<HumanoidRig>();if(!rig.Calibrated)throw new InvalidOperationException("Capture T-pose first");
-            var api=player.CreateClient();var c=new CancellationTokenSource();life=c;WebSocket ws=null;controls.Clear();userDisconnect=false;latestFrame=null;activeRig=rig;calibrationRevision=rig.CalibrationRevision;activeAnimator=rig.animator;activeAvatar=activeAnimator.avatar;mode=BehaviorMode.Off;revision=0;seq=0;lastAckSeq=-1;ackAt=-1;SupportsBehavior=false;SupportsPrefetch=false;sessionRecognizes=recognize;Caption="";BehaviorStatus=null;Status="Connecting";
+            var api=player.CreateClient();var c=new CancellationTokenSource();life=c;WebSocket ws=null;controls.Clear();userDisconnect=false;latestFrame=null;activeRig=rig;calibrationRevision=rig.CalibrationRevision;activeAnimator=rig.animator;activeAvatar=activeAnimator.avatar;mode=BehaviorMode.Off;revision=0;seq=0;lastAckSeq=-1;ackAt=-1;SupportsBehavior=false;SupportsPrefetch=false;sessionRecognizes=recognize;Caption="";BehaviorStatus=null;stageAt=-1;PoseFramesSent=0;AcceptedMotions=FinishedMotions=RejectedMotions=0;LastRejection=LastBehaviorError=LastModeChange="";Status="Connecting";
             try{
                 using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(c.Token)){deadline.CancelAfter(TimeSpan.FromSeconds(15));try{ws=await api.ConnectSocketAsync(false,deadline.Token);socket=ws;}catch(OperationCanceledException)when(!c.IsCancellationRequested){throw new TimeoutException("Pose WebSocket handshake timed out: "+api.PoseSocketUri());}}
                 origin=rig.Root.position;basis=rig.Root.rotation;started=Time.realtimeSinceStartupAsDouble;nextSample=started;nextControl=0;
@@ -64,15 +76,23 @@ namespace MotionAI
                 await Send(ws,start,c.Token);
                 var rx=ReceiveLoop(ws,c.Token);var tx=SendLoop(ws,c.Token);var first=await Task.WhenAny(rx,tx);try{await first;}finally{c.Cancel();ws.Abort();try{await Task.WhenAll(rx,tx);}catch{}}
             }catch(OperationCanceledException)when(c.IsCancellationRequested){}catch(Exception e){if(!userDisconnect){Status="Error: "+EngineWebSocket.Describe(e);Failed?.Invoke(Status);throw;}}
-            finally{if(ownsMotion){ownsMotion=false;playingId=null;player.Stop();}mode=BehaviorMode.Off;SessionId=null;SupportsBehavior=false;SupportsPrefetch=false;ackAt=-1;ws?.Dispose();socket=null;life=null;activeRig=null;latestFrame=null;c.Dispose();if(!Status.StartsWith("Error")&&!Status.StartsWith("Avatar changed"))Status="Disconnected";}
+            finally{if(ownsMotion){ownsMotion=false;playingId=null;player.StopEngineMotion();}mode=BehaviorMode.Off;SessionId=null;SupportsBehavior=false;SupportsPrefetch=false;ackAt=-1;ws?.Dispose();socket=null;life=null;activeRig=null;latestFrame=null;c.Dispose();if(!Status.StartsWith("Error")&&!Status.StartsWith("Avatar changed"))Status="Disconnected";}
         }
-        void LateUpdate(){if(!Connected||activeRig==null)return;if(activeRig.CalibrationRevision!=calibrationRevision||activeRig.animator!=activeAnimator||activeAnimator==null||activeAnimator.avatar!=activeAvatar){Disconnect();Status="Avatar changed; reconnect pose session";return;}double now=Time.realtimeSinceStartupAsDouble;if(now<nextSample)return;nextSample=now+1.0/Mathf.Clamp(sampleHz,5,60);try{latestFrame=activeRig.CaptureSharedFrame(++seq,now-started,origin,basis);}catch(Exception e){Disconnect();Status="Error: "+e.Message;Failed?.Invoke(e.Message);}}
+        void LateUpdate(){if(!Connected||activeRig==null)return;if(activeRig.CalibrationRevision!=calibrationRevision||activeRig.animator!=activeAnimator||activeAnimator==null||activeAnimator.avatar!=activeAvatar){Disconnect();Status="Avatar changed; reconnect pose session";return;}double now=Time.realtimeSinceStartupAsDouble;if(now<nextSample)return;nextSample=NextSampleDeadline(nextSample,now,1.0/Mathf.Clamp(sampleHz,5,60));try{latestFrame=activeRig.CaptureSharedFrame(++seq,now-started,origin,basis);}catch(Exception e){Disconnect();Status="Error: "+e.Message;Failed?.Invoke(e.Message);}}
+        // Preserve the intended average cadence even when render frames arrive late.
+        // Never manufacture past poses or send a burst of duplicate samples.
+        internal static double NextSampleDeadline(double due,double now,double interval)
+        {
+            if(now<due)return due;
+            double next=due+(Math.Floor((now-due)/interval)+1)*interval;
+            return next>now?next:now+interval;
+        }
         async Task SendLoop(WebSocket ws,CancellationToken ct)
         {
             while(true){ct.ThrowIfCancellationRequested();double now=Time.realtimeSinceStartupAsDouble;
                 if(!Connected&&now-started>10)throw new IOException("Pose handshake timed out");
                 if(Connected){while(controls.Count>0)await Send(ws,controls.Dequeue(),ct);
-                    if(latestFrame!=null){var frame=latestFrame;latestFrame=null;await Send(ws,frame,ct); }
+                    if(latestFrame!=null){var frame=latestFrame;latestFrame=null;await Send(ws,frame,ct);PoseFramesSent++; }
                     if(SupportsBehavior&&sessionRecognizes&&now>=nextControl){nextControl=now+.4;await Send(ws,new JObject{["type"]="behavior_state",["mode"]=mode.ToString().ToLowerInvariant(),["policy"]=Policy,["revision"]=revision,["busy"]=player.IsBusy,["playing_id"]=!SupportsPrefetch||playingId==null?JValue.CreateNull():new JValue(playingId)},ct);}}
                 await Task.Delay(10,ct);
             }
@@ -89,14 +109,26 @@ namespace MotionAI
                 case "pose_ready":
                     if(j.Value<string>("session_id")==SessionId){long acknowledged=j.Value<long>("seq");double sampleTime=j.Value<double>("time");double now=Time.realtimeSinceStartupAsDouble;double age=now-started-sampleTime;if(acknowledged>lastAckSeq&&acknowledged<=seq&&age>=0&&age<.75){lastAckSeq=acknowledged;ackAt=started+sampleTime;}}break;
                 case "caption":Caption=j.Value<string>("text")??"";break;
-                case "behavior_status":if(j.Value<long>("revision")==revision)BehaviorStatus=j;break;
+                case "behavior_status":if(j.Value<long>("revision")==revision){if(BehaviorStatus==null||BehaviorStatus.Value<string>("stage")!=j.Value<string>("stage")||BehaviorStatus.Value<string>("detail")!=j.Value<string>("detail"))stageAt=Time.realtimeSinceStartupAsDouble;BehaviorStatus=j;}break;
                 case "behavior_motion":AcceptMotion(j);break;
-                case "behavior_error":if(j.Value<long>("revision")!=revision)break;goto case "recognition_error";
-                case "recognition_error":Status=j.Value<string>("type")+": "+(j.Value<string>("detail")??j.Value<string>("message")??"see Engine logs");break;
+                case "behavior_error":if(j.Value<long>("revision")!=revision)break;LastBehaviorError=(j.Value<string>("stage")??"behavior")+": "+(j.Value<string>("detail")??j.Value<string>("message")??"see Engine logs");break;
+                case "recognition_error":LastBehaviorError="recognition: "+(j.Value<string>("detail")??j.Value<string>("message")??"see Engine logs");break;
                 case "error":throw new IOException("Engine pose protocol error");
             }
             Message?.Invoke(j);
         }
-        void AcceptMotion(JObject j){string id=j.Value<string>("id");long rev=j.Value<long>("revision");if(string.IsNullOrEmpty(id))throw new IOException("Missing behavior motion id");if(mode==BehaviorMode.Off||rev!=revision||ownsMotion||player.IsBusy||!IsFresh){QueueAck(id,rev,"rejected");return;}try{string b64=j.Value<string>("vrma")??"";if(b64.Length>11184812)throw new FormatException("Motion too large");var bytes=Convert.FromBase64String(b64);if(bytes.Length>8*1024*1024)throw new FormatException("Motion too large");player.PlayEngineVrma(bytes,false,j.Value<string>("prompt")??"Engine motion");ownsMotion=true;playingId=id;playingRevision=rev;nextControl=0;}catch(Exception e){QueueAck(id,rev,"rejected");Status="Behavior motion rejected: "+e.Message;}}
+        void RejectMotion(string id,long rev,string reason){RejectedMotions++;LastRejection=reason;QueueAck(id,rev,"rejected");}
+        void AcceptMotion(JObject j)
+        {
+            string id=j.Value<string>("id");long rev=j.Value<long>("revision");
+            if(string.IsNullOrEmpty(id))throw new IOException("Missing behavior motion id");
+            string reason=mode==BehaviorMode.Off?"mode_off":rev!=revision?"stale_revision":ownsMotion?"already_playing":player.IsBusy?"player_busy":!IsFresh?"pose_ack_stale":null;
+            if(reason!=null){RejectMotion(id,rev,reason);return;}
+            try{
+                string b64=j.Value<string>("vrma")??"";if(b64.Length>11184812)throw new FormatException("Motion too large");
+                var bytes=Convert.FromBase64String(b64);if(bytes.Length>8*1024*1024)throw new FormatException("Motion too large");
+                player.PlayEngineVrma(bytes,false,j.Value<string>("prompt")??"Engine motion");ownsMotion=true;playingId=id;playingRevision=rev;AcceptedMotions++;nextControl=0;
+            }catch(Exception e){RejectMotion(id,rev,"invalid_motion: "+e.Message);}
+        }
     }
 }

@@ -75,8 +75,10 @@ namespace MotionAI
         CancellationTokenSource Begin(CancellationToken ct=default){CancelOperation();operation=CancellationTokenSource.CreateLinkedTokenSource(ct,CancellationToken.None);return operation;}
         void End(CancellationTokenSource c){if(operation==c){operation=null;IsGenerating=false;}c.Dispose();}
         void ThrowIfStale(CancellationTokenSource c){c.Token.ThrowIfCancellationRequested();if(operation!=c)throw new OperationCanceledException();}
-        public void StopImmediate(){ManualMotionRequested?.Invoke();CancelOperation();queue.Clear();current=null;lastLayer=null;fadeFrom=null;displayedPose=null;stopping=false;ended=false;growing=false;streamComplete=false;havePreviousHip=false;SetBuffering(false);CurrentPrompt="";if(Rig!=null)Rig.RestoreBaseline();}
-        public void Stop(){ManualMotionRequested?.Invoke();CancelOperation();queue.Clear();current=null;growing=false;streamComplete=false;havePreviousHip=false;SetBuffering(false);if(lastLayer!=null&&crossFadeSeconds>0){stopping=true;stopTime=0;stopFromWeight=lastLayerWeight;}else StopImmediate();}
+        public void StopImmediate(){ManualMotionRequested?.Invoke();StopImmediateCore();}
+        void StopImmediateCore(){CancelOperation();queue.Clear();current=null;lastLayer=null;fadeFrom=null;displayedPose=null;stopping=false;ended=false;growing=false;streamComplete=false;havePreviousHip=false;SetBuffering(false);CurrentPrompt="";if(Rig!=null)Rig.RestoreBaseline();}
+        public void Stop(){ManualMotionRequested?.Invoke();StopEngineMotion();}
+        internal void StopEngineMotion(){CancelOperation();queue.Clear();current=null;growing=false;streamComplete=false;havePreviousHip=false;SetBuffering(false);if(lastLayer!=null&&crossFadeSeconds>0){stopping=true;stopTime=0;stopFromWeight=lastLayerWeight;}else StopImmediateCore();}
         void StartEntry(Entry e,bool repeat=false,bool provisional=false){Check();fadeFrom=lastLayer;fadeFromWeight=lastLayerWeight;fadeTime=0;current=e.Data;CurrentPrompt=e.Prompt;time=0;ended=false;loop=repeat;growing=provisional;streamComplete=!provisional;stopping=false;havePreviousHip=false;PlaybackStarted?.Invoke(CurrentPrompt);}
         public void PlayVrma(byte[] bytes,bool repeat=false,string prompt="VRMA"){ManualMotionRequested?.Invoke();PlayEngineVrma(bytes,repeat,prompt);}
         internal void PlayEngineVrma(byte[] bytes,bool repeat=false,string prompt="VRMA"){Check();var m=VrmaCodec.Read(bytes);CancelOperation();queue.Clear();LastVrma=bytes;StartEntry(new Entry{Data=m,Prompt=prompt},repeat);}

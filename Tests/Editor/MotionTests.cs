@@ -9,6 +9,14 @@ namespace MotionAI.Tests
 {
     public sealed class MotionTests
     {
+        [Test] public void PoseCadenceDoesNotDriftOrBackfill()
+        {
+            var method=typeof(SharedPoseSession).GetMethod("NextSampleDeadline",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+            double Next(double due,double now)=>(double)method.Invoke(null,new object[]{due,now,.05});
+            Assert.AreEqual(.1,Next(.05,.063),1e-9);
+            Assert.AreEqual(.35,Next(.05,.321),1e-9);
+            Assert.AreEqual(.1,Next(.1,.09),1e-9);
+        }
         // RFC 6455 example handshake; validates the new transport's HTTP upgrade before framing.
         static void ValidateUpgrade(string headers)
         {

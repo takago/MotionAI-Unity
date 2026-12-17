@@ -1,4 +1,4 @@
-# MotionAI-Unity 0.4.4
+# MotionAI-Unity 0.4.5
 
 An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
 

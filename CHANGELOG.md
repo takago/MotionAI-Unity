@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.5 — Autonomous diagnostics and pose cadence
+
+- Show Engine stage, reason, elapsed time, pose ACK freshness, motion accept/finish/reject counts and timing metrics in Studio; copy diagnostics without including connection credentials. Warn about manual commands ending autonomy and Hold Last Pose.
+- Schedule pose sampling against a fixed cadence without backfilling samples; distinguish internal behavior playback stops from manual stops. Preserve Engine freshness checks and protocol. No Engine, microphone or TLS changes. Unity tests pending.
+
 ## 0.4.4 — Clarify connection ownership and microphone capture
 
 - Hide standalone connection fields behind an explicit Inspector foldout; Studio uses one project preference and a nonserialized connection snapshot. Optional runtime profile shares a URL across players in builds without copying credentials or insecure TLS settings. Legacy fields remain available.
