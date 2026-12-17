@@ -9,6 +9,19 @@ namespace MotionAI.Tests
 {
     public sealed class MotionTests
     {
+        // RFC 6455 example handshake; validates the new transport's HTTP upgrade before framing.
+        static void ValidateUpgrade(string headers)
+        {
+            var type=typeof(MotionApiClient).Assembly.GetType("MotionAI.EngineWebSocket",true);
+            var method=type.GetMethod("ValidateUpgrade",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+            try{method.Invoke(null,new object[]{headers,"dGhlIHNhbXBsZSBub25jZQ=="});}
+            catch(System.Reflection.TargetInvocationException e){throw e.InnerException;}
+        }
+        const string UpgradeHeaders="HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+        [Test] public void WebSocketUpgradeAcceptsRfcExample(){Assert.DoesNotThrow(()=>ValidateUpgrade(UpgradeHeaders));}
+        [Test] public void WebSocketUpgradeRejectsWrongAccept(){Assert.Throws<System.IO.IOException>(()=>ValidateUpgrade(UpgradeHeaders.Replace("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=","wrong")));}
+        [Test] public void WebSocketUpgradeRejectsRedirect(){Assert.Throws<System.IO.IOException>(()=>ValidateUpgrade(UpgradeHeaders.Replace("101 Switching Protocols","302 Found")));}
+        [Test] public void WebSocketUpgradeRejectsUnexpectedExtension(){Assert.Throws<System.IO.IOException>(()=>ValidateUpgrade(UpgradeHeaders.Replace("\r\n\r\n","\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n")));}
         [Test] public void VoiceSocketAndNormalization(){var api=new MotionApiClient("https://example.org:38003/prefix/v1/motions/voice/live","");Assert.AreEqual("wss://example.org:38003/prefix/v1/motions/voice/live",api.VoiceSocketUri().AbsoluteUri);Assert.Throws<InvalidOperationException>(()=>new MotionApiClient("http://example.org","").VoiceSocketUri());}
         [TestCase(16000)][TestCase(44100)][TestCase(48000)] public void VoicePcmResamplesAcrossBlocks(int rate){var encoder=new VoicePcmEncoder(rate,2);var frames=new List<byte[]>();var samples=new float[rate*2];for(int i=0;i<samples.Length;i++)samples[i]=.5f;int cut=222;var a=new float[cut];var b=new float[samples.Length-cut];Array.Copy(samples,a,cut);Array.Copy(samples,cut,b,0,b.Length);encoder.Feed(a,frames.Add);encoder.Feed(b,frames.Add);Assert.AreEqual(31,frames.Count);foreach(var f in frames){Assert.AreEqual(1024,f.Length);Assert.AreEqual(0,f[0]);Assert.AreEqual(64,f[1]);}}
         [Test] public void VoicePcmSignedLittleEndian(){var e=new VoicePcmEncoder(16000,1);var frames=new List<byte[]>();var a=new float[512];a[0]=-1;a[1]=1;e.Feed(a,frames.Add);Assert.AreEqual(1,frames.Count);CollectionAssert.AreEqual(new byte[]{0,128,255,127},new ArraySegment<byte>(frames[0],0,4));}

@@ -33,7 +33,7 @@ namespace MotionAI
         public bool SupportsPrefetch {get;private set;}
         public event Action<JObject> Message;
         public event Action<string> Failed;
-        MotionPlayer player;CancellationTokenSource life;ClientWebSocket socket;
+        MotionPlayer player;CancellationTokenSource life;WebSocket socket;
         Vector3 origin;Quaternion basis;double started,ackAt=-1,nextSample,nextControl;long seq,revision,lastAckSeq;bool sessionRecognizes;
         string playingId;long playingRevision;bool ownsMotion,userDisconnect;
         JObject latestFrame;HumanoidRig activeRig;int calibrationRevision;Animator activeAnimator;Avatar activeAvatar;
@@ -56,18 +56,18 @@ namespace MotionAI
         {
             if(life!=null)throw new InvalidOperationException("Session already running or closing");
             if(player==null)player=GetComponent<MotionPlayer>();var rig=player.GetComponent<HumanoidRig>();if(!rig.Calibrated)throw new InvalidOperationException("Capture T-pose first");
-            var api=player.CreateClient();var c=new CancellationTokenSource();life=c;var ws=new ClientWebSocket();socket=ws;controls.Clear();userDisconnect=false;latestFrame=null;activeRig=rig;calibrationRevision=rig.CalibrationRevision;activeAnimator=rig.animator;activeAvatar=activeAnimator.avatar;mode=BehaviorMode.Off;revision=0;seq=0;lastAckSeq=-1;ackAt=-1;SupportsBehavior=false;SupportsPrefetch=false;sessionRecognizes=recognize;Caption="";BehaviorStatus=null;Status="Connecting";
+            var api=player.CreateClient();var c=new CancellationTokenSource();life=c;WebSocket ws=null;controls.Clear();userDisconnect=false;latestFrame=null;activeRig=rig;calibrationRevision=rig.CalibrationRevision;activeAnimator=rig.animator;activeAvatar=activeAnimator.avatar;mode=BehaviorMode.Off;revision=0;seq=0;lastAckSeq=-1;ackAt=-1;SupportsBehavior=false;SupportsPrefetch=false;sessionRecognizes=recognize;Caption="";BehaviorStatus=null;Status="Connecting";
             try{
-                api.AuthenticateSocket(ws);using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(c.Token)){deadline.CancelAfter(TimeSpan.FromSeconds(15));await ws.ConnectAsync(api.PoseSocketUri(),deadline.Token);}
+                using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(c.Token)){deadline.CancelAfter(TimeSpan.FromSeconds(15));try{ws=await api.ConnectSocketAsync(false,deadline.Token);socket=ws;}catch(OperationCanceledException)when(!c.IsCancellationRequested){throw new TimeoutException("Pose WebSocket handshake timed out: "+api.PoseSocketUri());}}
                 origin=rig.Root.position;basis=rig.Root.rotation;started=Time.realtimeSinceStartupAsDouble;nextSample=started;nextControl=0;
                 var start=new JObject{["type"]="start",["version"]=1,["recognize"]=sessionRecognizes,["window"]=Mathf.Clamp(Mathf.Round(window*20)/20,.2f,9.8f),["hop"]=Mathf.Clamp(Mathf.Round(Mathf.Min(window,hop)*20)/20,.2f,9.8f),["model"]=recognitionModel};if(!string.IsNullOrWhiteSpace(outputLanguage))start["output_language"]=outputLanguage;
                 await Send(ws,start,c.Token);
                 var rx=ReceiveLoop(ws,c.Token);var tx=SendLoop(ws,c.Token);var first=await Task.WhenAny(rx,tx);try{await first;}finally{c.Cancel();ws.Abort();try{await Task.WhenAll(rx,tx);}catch{}}
-            }catch(OperationCanceledException)when(c.IsCancellationRequested){}catch(Exception e){if(!userDisconnect){Status="Error: "+e.Message;Failed?.Invoke(e.Message);throw;}}
-            finally{if(ownsMotion){ownsMotion=false;playingId=null;player.Stop();}mode=BehaviorMode.Off;SessionId=null;SupportsBehavior=false;SupportsPrefetch=false;ackAt=-1;ws.Dispose();socket=null;life=null;activeRig=null;latestFrame=null;c.Dispose();if(!Status.StartsWith("Error")&&!Status.StartsWith("Avatar changed"))Status="Disconnected";}
+            }catch(OperationCanceledException)when(c.IsCancellationRequested){}catch(Exception e){if(!userDisconnect){Status="Error: "+EngineWebSocket.Describe(e);Failed?.Invoke(Status);throw;}}
+            finally{if(ownsMotion){ownsMotion=false;playingId=null;player.Stop();}mode=BehaviorMode.Off;SessionId=null;SupportsBehavior=false;SupportsPrefetch=false;ackAt=-1;ws?.Dispose();socket=null;life=null;activeRig=null;latestFrame=null;c.Dispose();if(!Status.StartsWith("Error")&&!Status.StartsWith("Avatar changed"))Status="Disconnected";}
         }
         void LateUpdate(){if(!Connected||activeRig==null)return;if(activeRig.CalibrationRevision!=calibrationRevision||activeRig.animator!=activeAnimator||activeAnimator==null||activeAnimator.avatar!=activeAvatar){Disconnect();Status="Avatar changed; reconnect pose session";return;}double now=Time.realtimeSinceStartupAsDouble;if(now<nextSample)return;nextSample=now+1.0/Mathf.Clamp(sampleHz,5,60);try{latestFrame=activeRig.CaptureSharedFrame(++seq,now-started,origin,basis);}catch(Exception e){Disconnect();Status="Error: "+e.Message;Failed?.Invoke(e.Message);}}
-        async Task SendLoop(ClientWebSocket ws,CancellationToken ct)
+        async Task SendLoop(WebSocket ws,CancellationToken ct)
         {
             while(true){ct.ThrowIfCancellationRequested();double now=Time.realtimeSinceStartupAsDouble;
                 if(!Connected&&now-started>10)throw new IOException("Pose handshake timed out");
@@ -77,8 +77,8 @@ namespace MotionAI
                 await Task.Delay(10,ct);
             }
         }
-        static async Task Send(ClientWebSocket ws,JObject j,CancellationToken ct){byte[] bytes=Encoding.UTF8.GetBytes(j.ToString(Formatting.None));if(bytes.Length>32768)throw new IOException("Pose/control frame exceeds 32 KiB");await ws.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,ct);}
-        async Task ReceiveLoop(ClientWebSocket ws,CancellationToken ct)
+        static async Task Send(WebSocket ws,JObject j,CancellationToken ct){byte[] bytes=Encoding.UTF8.GetBytes(j.ToString(Formatting.None));if(bytes.Length>32768)throw new IOException("Pose/control frame exceeds 32 KiB");await ws.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,ct);}
+        async Task ReceiveLoop(WebSocket ws,CancellationToken ct)
         {
             var buffer=new byte[16384];while(true){using(var data=new MemoryStream()){WebSocketReceiveResult r;do{r=await ws.ReceiveAsync(new ArraySegment<byte>(buffer),ct);if(r.MessageType==WebSocketMessageType.Close)throw new IOException("Pose stream closed by Engine");if(r.MessageType!=WebSocketMessageType.Text)throw new IOException("Expected text WebSocket message");if(data.Length+r.Count>12*1024*1024)throw new IOException("Engine message too large");data.Write(buffer,0,r.Count);}while(!r.EndOfMessage);Handle(JObject.Parse(Encoding.UTF8.GetString(data.ToArray())));}}
         }

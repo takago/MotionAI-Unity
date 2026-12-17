@@ -55,10 +55,13 @@ namespace MotionAI.Editor
         }
         [MenuItem("Window/MotionAI/Motion Studio")]
         public static void Open()=>GetWindow<MotionStudio>("MotionAI Studio");
-        void OnEnable(){minSize=new Vector2(380,600);LoadSettings();RestoreSessionMotion();EditorApplication.playModeStateChanged+=PlayModeChanged;EditorApplication.update+=TickPendingRequest;TryAutoSelectTarget();}
-        void OnDisable(){KeepSessionMotion();SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
+        void OnEnable(){minSize=new Vector2(380,600);LoadSettings();RestoreSessionMotion();EditorApplication.playModeStateChanged+=PlayModeChanged;EditorApplication.update+=TickPendingRequest;EditorSceneManager.sceneSaved+=SceneSaved;EditorSceneManager.sceneOpened+=SceneOpened;TryAutoSelectTarget();}
+        void OnDisable(){KeepSessionMotion();SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;EditorSceneManager.sceneSaved-=SceneSaved;EditorSceneManager.sceneOpened-=SceneOpened;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
+        void SceneOpened(UnityEngine.SceneManagement.Scene scene,OpenSceneMode mode){if(!IsScenePlayer(player)){TryAutoSelectTarget();Repaint();}}
+        void SceneSaved(UnityEngine.SceneManagement.Scene scene){if(!Application.isPlaying&&IsScenePlayer(player)&&player.gameObject.scene==scene)RememberTarget();}
         void PlayModeChanged(PlayModeStateChange state)
         {
+            if(state==PlayModeStateChange.ExitingEditMode&&IsScenePlayer(player))RememberTarget();
             if(state==PlayModeStateChange.ExitingPlayMode||state==PlayModeStateChange.ExitingEditMode){KeepSessionMotion();SaveSettings();cancel?.Cancel();if(voiceActive&&player!=null)player.Stop();}
             if(state==PlayModeStateChange.EnteredPlayMode||state==PlayModeStateChange.EnteredEditMode){TryAutoSelectTarget();Repaint();}
         }
@@ -71,11 +74,60 @@ namespace MotionAI.Editor
             return IsScenePlayer(candidate)?candidate:null;
         }
         static MotionPlayer[] ScenePlayers()=>Array.FindAll(UnityEngine.Object.FindObjectsByType<MotionPlayer>(FindObjectsInactive.Exclude,FindObjectsSortMode.None),IsScenePlayer);
+        // Store scene identity, not a transient Unity instance ID. Session fallback
+        // supports new/unsaved scene objects across an Edit -> Play -> Edit reload.
+        void RememberTarget()
+        {
+            if(Application.isPlaying)return; // runtime-only objects must not overwrite the edit target
+            if(!IsScenePlayer(player)){EditorPrefs.DeleteKey(Pref("targetGlobalId"));SessionState.EraseString(Pref("targetHierarchy"));return;}
+            var scene=player.gameObject.scene;
+            var id=GlobalObjectId.GetGlobalObjectIdSlow(player);
+            if(!string.IsNullOrEmpty(scene.path)&&id.targetObjectId!=0&&id.identifierType!=0)EditorPrefs.SetString(Pref("targetGlobalId"),id.ToString());
+            else EditorPrefs.DeleteKey(Pref("targetGlobalId"));
+            var hierarchy=new JArray();
+            for(var t=player.transform;t!=null;t=t.parent)hierarchy.Insert(0,new JObject{["index"]=t.GetSiblingIndex(),["name"]=t.name});
+            SessionState.SetString(Pref("targetHierarchy"),new JObject{["scenePath"]=scene.path,["sceneName"]=scene.name,["hierarchy"]=hierarchy}.ToString(Newtonsoft.Json.Formatting.None));
+        }
+        void SetTarget(MotionPlayer value,bool remember=true)
+        {
+            player=IsScenePlayer(value)?value:null;previousPlayerVrma=player!=null?player.LastVrma:null;
+            if(remember)RememberTarget();
+        }
+        MotionPlayer RestoreTarget(out bool remembered)
+        {
+            string global=EditorPrefs.GetString(Pref("targetGlobalId"),""),fallback=SessionState.GetString(Pref("targetHierarchy"),"");
+            remembered=global.Length>0||fallback.Length>0;
+            if(GlobalObjectId.TryParse(global,out var id)){
+                var candidate=GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) as MotionPlayer;
+                if(IsScenePlayer(candidate))return candidate;
+            }
+            if(fallback.Length==0)return null;
+            try{
+                var j=JObject.Parse(fallback);string path=j.Value<string>("scenePath"),name=j.Value<string>("sceneName");
+                UnityEngine.SceneManagement.Scene match=default;int matches=0;
+                for(int i=0;i<UnityEngine.SceneManagement.SceneManager.sceneCount;i++){
+                    var scene=UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                    if(scene.isLoaded&&(string.IsNullOrEmpty(path)?string.IsNullOrEmpty(scene.path)&&scene.name==name:scene.path==path)){match=scene;matches++;}
+                }
+                if(matches!=1||!(j["hierarchy"] is JArray parts)||parts.Count==0)return null;
+                var roots=match.GetRootGameObjects();Transform current=null;
+                foreach(var part in parts){int index=part.Value<int>("index");string partName=part.Value<string>("name");if(index<0)return null;
+                    if(current==null){var root=Array.Find(roots,g=>g.transform.GetSiblingIndex()==index);if(root==null)return null;current=root.transform;}
+                    else {if(index>=current.childCount)return null;current=current.GetChild(index);}
+                    if(current.name!=partName)return null;
+                }
+                var candidate2=current.GetComponent<MotionPlayer>();return IsScenePlayer(candidate2)?candidate2:null;
+            }catch(Exception){return null;}
+        }
         void TryAutoSelectTarget()
         {
-            if(IsScenePlayer(player))return;
-            player=SelectedPlayer();
-            if(player==null){var candidates=ScenePlayers();if(candidates.Length==1)player=candidates[0];}
+            var restored=RestoreTarget(out bool remembered);
+            if(IsScenePlayer(restored)){SetTarget(restored,false);return;}
+            if(remembered){SetTarget(null,false);return;} // never silently substitute another character
+            if(IsScenePlayer(player)){RememberTarget();return;}
+            var selected=SelectedPlayer();
+            if(selected==null){var candidates=ScenePlayers();if(candidates.Length==1)selected=candidates[0];}
+            if(selected!=null)SetTarget(selected);
         }
         string PlaybackBlockReason()
         {
@@ -89,12 +141,12 @@ namespace MotionAI.Editor
         }
         void AttachSelectedPlayer()
         {
-            var existing=SelectedPlayer();if(existing!=null){player=existing;SetResult(T("Target: ","対象：")+player.name);return;}
+            var existing=SelectedPlayer();if(existing!=null){SetTarget(existing);SetResult(T("Target: ","対象：")+player.name);return;}
             var go=Selection.activeGameObject;var anim=go!=null?go.GetComponentInParent<Animator>(true):null;
             if(anim==null||!anim.gameObject.scene.IsValid()||!anim.gameObject.scene.isLoaded){SetResult(T("Select a scene GameObject with a Humanoid Animator.","シーン内のHumanoid Animator付きGameObjectを選択してください．"),true);return;}
             if(Application.isPlaying){SetResult(T("Stop Play Mode before adding a MotionPlayer.","MotionPlayerを追加するにはPlay Modeを終了してください．"),true);return;}
             if(anim.avatar==null||!anim.avatar.isValid||!anim.avatar.isHuman){SetResult(T("Animator needs a valid Humanoid Avatar.","Animatorに有効なHumanoid Avatarが必要です．"),true);return;}
-            player=Undo.AddComponent<MotionPlayer>(anim.gameObject);var rig=player.GetComponent<HumanoidRig>();Undo.RecordObject(rig,"Set Animator");rig.animator=anim;EditorUtility.SetDirty(rig);EditorSceneManager.MarkSceneDirty(anim.gameObject.scene);SetResult(T("Target: ","対象：")+player.name);
+            SetTarget(Undo.AddComponent<MotionPlayer>(anim.gameObject));var rig=player.GetComponent<HumanoidRig>();Undo.RecordObject(rig,"Set Animator");rig.animator=anim;EditorUtility.SetDirty(rig);EditorSceneManager.MarkSceneDirty(anim.gameObject.scene);SetResult(T("Target: ","対象：")+player.name);
         }
         void TickPendingRequest()
         {
@@ -103,7 +155,7 @@ namespace MotionAI.Editor
             // Keep Edit Mode's player loop moving even when Studio is not focused.
             if(!Application.isPlaying)EditorApplication.QueuePlayerLoopUpdate();
             if(connectionState==ConnectionState.Connecting&&EditorApplication.timeSinceStartup>=connectionDeadline){
-                connectionDetails+=(connectionDetails.Length==0?"":"\n\n")+"GET "+connectionTarget+"\nConnection check exceeded its deadline.";
+                connectionDetails+=(connectionDetails.Length==0?"":"\n\n")+connectionTarget+"\nConnection check exceeded its deadline.";
                 ConnectionResult(ConnectionState.Failure,T("Connection check timed out.","接続確認がタイムアウトしました．"));
                 cancel.Cancel();
             }
@@ -123,7 +175,7 @@ namespace MotionAI.Editor
             catch(Exception e){SetResult(e.Message,true);Debug.LogException(e);}
             finally{if(cancel==c)cancel=null;continuousOperation=false;c.Dispose();Repaint();}
         }
-        async void ConnectPose(SharedPoseSession session){try{await session.ConnectAsync();}catch(Exception e){SetResult(e.Message,true);}}
+        async void ConnectPose(SharedPoseSession session){try{await session.ConnectAsync();}catch(Exception e){SetResult(e.Message,true);Debug.LogException(e);}}
         void TryAction(Action action){try{action();}catch(Exception e){SetResult(e.Message,true);Debug.LogException(e);}}
         void Save(string ext,string name,Action<string> write){TryAction(()=>{var path=EditorUtility.SaveFilePanel("Save "+ext,"",name,ext);if(!string.IsNullOrEmpty(path)){write(path);SetResult(T("Saved: ","保存しました：")+Path.GetFileName(path));}});}
         void ConnectionResult(ConnectionState state,string summary)
@@ -187,6 +239,21 @@ namespace MotionAI.Editor
             }
             finally{if(cancel==c)cancel=null;c.Dispose();SetResult(connectionSummary,connectionState==ConnectionState.Failure);Repaint();}
         }
+        async void RunSocketCheck(bool voice)
+        {
+            if(cancel!=null)return;
+            var c=new CancellationTokenSource();cancel=c;connectionTarget="";connectionDetails="";connectionScroll=Vector2.zero;showConnectionDetails=false;
+            connectionKind=voice?T("Voice WebSocket","音声WebSocket"):T("Pose WebSocket","姿勢WebSocket");operationName=connectionKind;operationStarted=EditorApplication.timeSinceStartup;operationError=false;streamStatus="";connectionDeadline=EditorApplication.timeSinceStartup+20;
+            ConnectionResult(ConnectionState.Connecting,T("Connecting and waiting for ready...","接続・初期化を確認中..."));
+            try{
+                var api=Client();connectionTarget=(voice?api.VoiceSocketUri():api.PoseSocketUri()).AbsoluteUri;
+                var j=await api.CheckWebSocketAsync(voice,c.Token);c.Token.ThrowIfCancellationRequested();
+                connectionDetails="TLS verification: "+(verifyTls?"ON":"OFF")+"\n"+j.ToString();
+                ConnectionResult(ConnectionState.Success,T("WebSocket ready: connection and initialization succeeded.","WebSocket接続・初期化成功（ready）．"));
+            }catch(OperationCanceledException){if(connectionState!=ConnectionState.Failure)ConnectionResult(ConnectionState.Cancelled,T("Connection check cancelled.","接続確認を中断しました．"));}
+            catch(Exception e){if(connectionState==ConnectionState.Failure&&c.IsCancellationRequested)return;connectionDetails="TLS verification: "+(verifyTls?"ON":"OFF")+"\n"+e.ToString();if(!string.IsNullOrEmpty(key))connectionDetails=connectionDetails.Replace(key,"[redacted]");ConnectionResult(ConnectionState.Failure,T("WebSocket check failed: ","WebSocket接続確認失敗：")+e.Message);}
+            finally{if(cancel==c)cancel=null;c.Dispose();SetResult(connectionSummary,connectionState==ConnectionState.Failure);Repaint();}
+        }
         void DrawConnectionResult()
         {
             if(connectionState==ConnectionState.Idle){EditorGUILayout.HelpBox(T("Connection not checked yet.","接続確認はまだ実行されていません．"),MessageType.Info);return;}
@@ -201,7 +268,7 @@ namespace MotionAI.Editor
                     EditorGUILayout.LabelField(connectionSummary,style);
                 }
                 else EditorGUILayout.HelpBox(connectionSummary,type);
-                if(!string.IsNullOrEmpty(connectionTarget))EditorGUILayout.LabelField("GET "+connectionTarget,EditorStyles.wordWrappedLabel);
+                if(!string.IsNullOrEmpty(connectionTarget))EditorGUILayout.LabelField((connectionTarget.StartsWith("ws",StringComparison.Ordinal)?"WS ":"GET ")+connectionTarget,EditorStyles.wordWrappedLabel);
                 if(connectionState==ConnectionState.Connecting&&GUILayout.Button(T("Cancel connection check","接続確認を中断")))cancel?.Cancel();
                 if(!string.IsNullOrEmpty(connectionDetails))
                 {
@@ -275,7 +342,7 @@ namespace MotionAI.Editor
             {
                 GUILayout.Label("MotionAI Studio",EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("0.4.1",EditorStyles.miniLabel);
+                GUILayout.Label("0.4.2",EditorStyles.miniLabel);
                 if(GUILayout.Button(japanese?"EN":"日本語",EditorStyles.miniButton,GUILayout.Width(55))){japanese=!japanese;SaveSettings();}
             }
             var names=new[]{T("Motion","モーション"),T("Files","ファイル"),T("Behavior","自律動作"),T("Connection","接続")};
@@ -340,10 +407,12 @@ namespace MotionAI.Editor
                 {
                     EditorGUILayout.LabelField(T("Playback target","再生対象"),EditorStyles.miniLabel);
                     var next=(MotionPlayer)EditorGUILayout.ObjectField(player,typeof(MotionPlayer),true);
-                    if(next!=player){player=next;previousPlayerVrma=player!=null?player.LastVrma:null;}
+                    if(next!=player)SetTarget(next);
+                    if(IsScenePlayer(player))EditorGUILayout.LabelField(T("Target remembered in Edit Mode. Save the scene to keep it after restarting Unity.","Edit Modeの再生対象を記憶します．Unity再起動後も使うにはシーンを保存してください．"),EditorStyles.wordWrappedMiniLabel);
+                    else if(EditorPrefs.HasKey(Pref("targetGlobalId"))||SessionState.GetString(Pref("targetHierarchy"),"").Length>0){Notice(T("Saved target is not in a loaded scene. Open its scene or select another target.","保存した対象が開いているシーンにありません．シーンを開くか対象を選び直してください．"));if(Button(T("Restore saved target","保存した対象を復元")))TryAutoSelectTarget();}
                     if(!IsScenePlayer(player))
                     {
-                        if(Button(T("Create test character","テスト用人型を作成"),true,!EditorApplication.isPlayingOrWillChangePlaymode))TryAction(()=>{player=TestHumanoid.CreateForStudio();SetResult(T("Test character created.","テスト用人型を作成しました．"));});
+                        if(Button(T("Create test character","テスト用人型を作成"),true,!EditorApplication.isPlayingOrWillChangePlaymode))TryAction(()=>{SetTarget(TestHumanoid.CreateForStudio());SetResult(T("Test character created.","テスト用人型を作成しました．"));});
                         if(Button(T("Use selected character","Hierarchyの選択を使用")))TryAction(AttachSelectedPlayer);
                         Notice(Application.isPlaying?T("Stop Play Mode to create a character, or select an existing MotionPlayer.","人型を作成する場合はPlay Modeを終了してください．既存のMotionPlayerも選択できます．"):T("No character yet. Create a test character or use an imported Humanoid.","対象がありません．テスト用人型を作るか，インポートしたHumanoidを選択してください．"));
                     }
@@ -351,8 +420,8 @@ namespace MotionAI.Editor
                     if(targetDetails)
                     {
                         if(IsScenePlayer(player)&&Button(T("Use selected character","Hierarchyの選択を使用")))TryAction(AttachSelectedPlayer);
-                        if(Button(T("Find unique scene target","シーン内の対象を検索")))TryAction(()=>{var selected=SelectedPlayer();var list=ScenePlayers();if(selected!=null)player=selected;else if(list.Length==1)player=list[0];else throw new InvalidOperationException(list.Length==0?T("No active MotionPlayer.","有効なMotionPlayerがありません．"):T("Multiple targets. Select one in Hierarchy.","対象が複数あります．Hierarchyで選択してください．"));});
-                        if(IsScenePlayer(player)&&Button(T("Create another test character","別のテスト用人型を作成"),false,!EditorApplication.isPlayingOrWillChangePlaymode))TryAction(()=>{player=TestHumanoid.CreateForStudio();SetResult(T("Test character created.","テスト用人型を作成しました．"));});
+                        if(Button(T("Find unique scene target","シーン内の対象を検索")))TryAction(()=>{var selected=SelectedPlayer();var list=ScenePlayers();if(selected!=null)SetTarget(selected);else if(list.Length==1)SetTarget(list[0]);else throw new InvalidOperationException(list.Length==0?T("No active MotionPlayer.","有効なMotionPlayerがありません．"):T("Multiple targets. Select one in Hierarchy.","対象が複数あります．Hierarchyで選択してください．"));});
+                        if(IsScenePlayer(player)&&Button(T("Create another test character","別のテスト用人型を作成"),false,!EditorApplication.isPlayingOrWillChangePlaymode))TryAction(()=>{SetTarget(TestHumanoid.CreateForStudio());SetResult(T("Test character created.","テスト用人型を作成しました．"));});
                         if(Button(T("Capture T-pose","現在のTポーズを記録"),false,TargetRig!=null&&!EditorApplication.isPlayingOrWillChangePlaymode))CapturePose();
                     }
                 }
@@ -646,6 +715,8 @@ namespace MotionAI.Editor
                 if(changed){SetResult(T("Connection settings changed; check again.","接続設定を変更しました．再確認してください．"));connectionState=ConnectionState.Idle;healthVerified=false;connectionDetails="";connectionTarget="";engineDefaults="";if(IsScenePlayer(player)&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.verifyTlsCertificate=verifyTls;}}
                 if(Button(T("Check connection","接続確認"),true,cancel==null))RunConnection(false);
                 if(Button(T("Check models","モデル一覧確認"),false,cancel==null))RunConnection(true);
+                if(Button(T("Check voice WebSocket","音声WebSocket確認"),false,cancel==null))RunSocketCheck(true);
+                if(Button(T("Check pose WebSocket","姿勢WebSocket確認"),false,cancel==null))RunSocketCheck(false);
                 DrawConnectionResult();
                 EditorGUILayout.LabelField(T("Saved automatically per project. Blank token uses MOTION_API_KEY, if set.","設定はプロジェクトごとに自動保存されます．キー空欄時はMOTION_API_KEYを使用します．"),EditorStyles.wordWrappedLabel);
             }

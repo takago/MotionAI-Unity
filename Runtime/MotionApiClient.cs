@@ -77,18 +77,23 @@ namespace MotionAI
         public Uri PoseSocketUri()=>SocketUri("/v1/motions/poses/realtime");
         public Uri VoiceSocketUri()=>SocketUri("/v1/motions/voice/live");
         Uri SocketUri(string path){var u=new Uri(root);if(u.Scheme=="http"&&!u.IsLoopback&&!AllowInsecureRemoteHttp)throw new InvalidOperationException("Remote HTTP is disabled");return new UriBuilder(root+path){Scheme=u.Scheme=="https"?"wss":"ws"}.Uri;}
-        internal void AuthenticateSocket(System.Net.WebSockets.ClientWebSocket ws)
+        internal Task<System.Net.WebSockets.WebSocket> ConnectSocketAsync(bool voice,CancellationToken ct)
+        {return EngineWebSocket.ConnectAsync(voice?VoiceSocketUri():PoseSocketUri(),token,VerifyTlsCertificate,ct);}
+        // No microphone, avatar or pose data needed for a ready-message probe.
+        public async Task<JObject> CheckWebSocketAsync(bool voice,CancellationToken ct=default)
         {
-            if(new Uri(root).Scheme=="https"&&!VerifyTlsCertificate){
-                // Unity's Mono/.NET profiles do not all expose this property. Fail explicitly rather than
-                // disabling verification globally or silently ignoring the requested setting.
-                var property=ws.Options.GetType().GetProperty("RemoteCertificateValidationCallback");
-                if(property==null||!property.CanWrite)throw new PlatformNotSupportedException("This Unity runtime cannot disable TLS verification for an individual WebSocket. Use a trusted CA certificate.");
-                System.Net.Security.RemoteCertificateValidationCallback callback=(sender,certificate,chain,errors)=>true;
-                try{property.SetValue(ws.Options,callback);}
-                catch(Exception e){throw new PlatformNotSupportedException("Could not configure per-WebSocket TLS verification on this Unity runtime. Use a trusted CA certificate.",e);}
+            using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                deadline.CancelAfter(15000);var token=deadline.Token;var uri=voice?VoiceSocketUri():PoseSocketUri();
+                try{using(var ws=await ConnectSocketAsync(voice,token)){
+                    var hello=voice?new JObject{["threshold"]=.5}:new JObject{["type"]="start",["version"]=1,["recognize"]=false};
+                    var bytes=Encoding.UTF8.GetBytes(hello.ToString(Formatting.None));
+                    await ws.SendAsync(new ArraySegment<byte>(bytes),System.Net.WebSockets.WebSocketMessageType.Text,true,token);
+                    var buffer=new byte[4096];using(var data=new MemoryStream()){
+                        System.Net.WebSockets.WebSocketReceiveResult r;do{r=await ws.ReceiveAsync(new ArraySegment<byte>(buffer),token);if(r.MessageType!=System.Net.WebSockets.WebSocketMessageType.Text)throw new IOException("Expected ready text message; received "+r.MessageType+" "+r.CloseStatusDescription);if(data.Length+r.Count>65536)throw new IOException("Ready message too large");data.Write(buffer,0,r.Count);}while(!r.EndOfMessage);
+                        var j=JObject.Parse(Encoding.UTF8.GetString(data.ToArray()));if(j.Value<string>("type")!="ready")throw new IOException("Engine did not return ready: "+j.Value<string>("type"));return j;
+                    }
+                }}catch(Exception e)when(!ct.IsCancellationRequested&&deadline.IsCancellationRequested){throw new TimeoutException("WebSocket ready timeout: "+uri,e);}
             }
-            if(token.Length>0)ws.Options.SetRequestHeader("Authorization","Bearer "+token);
         }
         public async Task<byte[]> GenerateAsync(GenerationRequest options,CancellationToken ct=default)
         {using(var r=JsonRequest("/v1/motions/generations",options.ToJson(false),new DownloadHandlerBuffer())){await Send(r,ct);var b=r.downloadHandler.data;if(b==null||b.Length>VrmaCodec.MaxBytes)throw new IOException("Invalid VRMA response size");return b;}}

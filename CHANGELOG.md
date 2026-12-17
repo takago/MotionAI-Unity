@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 — WebSocket TLS workaround and remembered target
+
+- Explicit development-only WSS opt-out now uses a socket-local SslStream and validated HTTP upgrade, then the .NET WebSocket framing API. Verified TLS still uses ClientWebSocket. No global policy changes, no native dependency and no Engine changes. Actual Unity TLS behavior remains to be tested.
+- Voice and pose share the same connection factory; add independent ready-message checks to Connection without requiring a microphone or avatar.
+- Remember the Edit Mode target using GlobalObjectId for saved scenes, with a session-only hierarchy fallback for unsaved objects. Restore on Play Mode changes and scene opening; do not silently choose another character when the saved one is absent. Save the scene to persist its identity across Editor restarts. Runtime-only selections are not persisted.
+
 ## 0.4.1 — Unified pose conditioning
 
 - One project preference for text, microphone, file generation and Studio continuous generation; enabled by default, visible beside the generation controls. The first upgrade initializes this new preference to ON.

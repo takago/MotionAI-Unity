@@ -82,16 +82,16 @@ namespace MotionAI
                 ct.ThrowIfCancellationRequested();if(pcm.Length<VoicePcmEncoder.Rate/2)throw new IOException("Recording is too short (minimum 0.25 seconds)");return VoicePcmEncoder.Wav(pcm.ToArray());
             }
         }
-        static async Task<(WebSocketMessageType type,byte[] bytes)> Receive(ClientWebSocket ws,CancellationToken ct)
+        static async Task<(WebSocketMessageType type,byte[] bytes)> Receive(WebSocket ws,CancellationToken ct)
         {
             var buffer=new byte[8192];using(var data=new MemoryStream()){
                 WebSocketReceiveResult r;do{r=await ws.ReceiveAsync(new ArraySegment<byte>(buffer),ct);if(r.MessageType==WebSocketMessageType.Close)throw new IOException("Voice WebSocket closed: "+r.CloseStatus+" "+r.CloseStatusDescription);if(data.Length+r.Count>MaxWav)throw new IOException("Voice message too large");data.Write(buffer,0,r.Count);}while(!r.EndOfMessage);return (r.MessageType,data.ToArray());}
         }
-        static async Task ReadLoop(ClientWebSocket ws,Queue<byte[]> pending,Action<string> state,CancellationToken ct)
+        static async Task ReadLoop(WebSocket ws,Queue<byte[]> pending,Action<string> state,CancellationToken ct)
         {
             while(true){ct.ThrowIfCancellationRequested();var msg=await Receive(ws,ct);ct.ThrowIfCancellationRequested();if(msg.type==WebSocketMessageType.Binary){if(msg.bytes.Length<44||Encoding.ASCII.GetString(msg.bytes,0,4)!="RIFF"||Encoding.ASCII.GetString(msg.bytes,8,4)!="WAVE")throw new IOException("Invalid voice WAV from Engine");if(pending.Count>=3){state?.Invoke("queue_full");continue;}pending.Enqueue(msg.bytes);}else{var type=JObject.Parse(Encoding.UTF8.GetString(msg.bytes)).Value<string>("type");if(type=="speech"||type=="listening")state?.Invoke(type);else if(type=="error")throw new IOException("Engine voice stream error");}}
         }
-        static async Task SendLoop(ClientWebSocket ws,MicrophoneCapture mic,Action<float> level,CancellationToken ct)
+        static async Task SendLoop(WebSocket ws,MicrophoneCapture mic,Action<float> level,CancellationToken ct)
         {
             var frames=new Queue<byte[]>();while(true){ct.ThrowIfCancellationRequested();mic.Poll(frames.Enqueue);if(frames.Count>64)throw new IOException("Voice transport fell behind");level?.Invoke(mic.Level);while(frames.Count>0){using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct)){deadline.CancelAfter(3000);try{await ws.SendAsync(new ArraySegment<byte>(frames.Dequeue()),WebSocketMessageType.Binary,true,deadline.Token);}catch(OperationCanceledException)when(!ct.IsCancellationRequested){throw new TimeoutException("Voice WebSocket send timed out");}}}await Task.Delay(15,ct);}
         }
@@ -100,12 +100,14 @@ namespace MotionAI
         public static async Task ListenAsync(MotionApiClient api,string device,float threshold,Action<string> state,Action<float> level,Func<byte[],CancellationToken,Task> utterance,CancellationToken ct)
         {
             if(api==null||utterance==null||float.IsNaN(threshold)||threshold<.1f||threshold>.95f)throw new ArgumentException("Invalid voice settings");
-            using(var ws=new ClientWebSocket())using(var mic=new MicrophoneCapture(device))using(var session=CancellationTokenSource.CreateLinkedTokenSource(ct)){
-                var token=session.Token;var uri=api.VoiceSocketUri();api.AuthenticateSocket(ws);state?.Invoke("connecting");
-                using(var handshake=CancellationTokenSource.CreateLinkedTokenSource(token)){handshake.CancelAfter(15000);try{await ws.ConnectAsync(uri,handshake.Token);var hello=Encoding.UTF8.GetBytes(new JObject{["threshold"]=threshold}.ToString(Newtonsoft.Json.Formatting.None));await ws.SendAsync(new ArraySegment<byte>(hello),WebSocketMessageType.Text,true,handshake.Token);var ready=await Receive(ws,handshake.Token);if(ready.type!=WebSocketMessageType.Text||JObject.Parse(Encoding.UTF8.GetString(ready.bytes)).Value<string>("type")!="ready")throw new IOException("Engine voice ready not received");}catch(OperationCanceledException)when(!token.IsCancellationRequested){throw new TimeoutException("Voice WebSocket handshake timed out: "+uri);}}
+            using(var mic=new MicrophoneCapture(device))using(var session=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                var token=session.Token;var uri=api.VoiceSocketUri();state?.Invoke("connecting");WebSocket ws=null;
+                try{
+                using(var handshake=CancellationTokenSource.CreateLinkedTokenSource(token)){handshake.CancelAfter(15000);try{ws=await api.ConnectSocketAsync(true,handshake.Token);var hello=Encoding.UTF8.GetBytes(new JObject{["threshold"]=threshold}.ToString(Newtonsoft.Json.Formatting.None));await ws.SendAsync(new ArraySegment<byte>(hello),WebSocketMessageType.Text,true,handshake.Token);var ready=await Receive(ws,handshake.Token);if(ready.type!=WebSocketMessageType.Text||JObject.Parse(Encoding.UTF8.GetString(ready.bytes)).Value<string>("type")!="ready")throw new IOException("Engine voice ready not received");}catch(OperationCanceledException)when(!token.IsCancellationRequested){throw new TimeoutException("Voice WebSocket handshake timed out: "+uri);}}
                 await mic.StartAsync(token);state?.Invoke("listening");var pending=new Queue<byte[]>();var tasks=new[]{ReadLoop(ws,pending,state,token),SendLoop(ws,mic,level,token),ProcessLoop(pending,utterance,token)};
                 try{var first=await Task.WhenAny(tasks);await first;ct.ThrowIfCancellationRequested();}
                 finally{session.Cancel();ws.Abort();mic.Dispose();try{await Task.WhenAll(tasks);}catch(Exception){}pending.Clear();}
+                }finally{ws?.Dispose();}
             }
         }
     }

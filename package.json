@@ -1,6 +1,6 @@
 {
   "name": "jp.takago.motionai",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "displayName": "MotionAI for Unity",
   "description": "Unity client for VRM-Motion-Engine: text and live voice motion, VRMA playback, shared pose sessions and experimental autonomous behavior.",
   "unity": "6000.0",

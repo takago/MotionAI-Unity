@@ -56,3 +56,10 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 - Upgrade from 0.4.0; confirm the new checkbox defaults ON and is visible in text, voice and file controls. Change it in one view, switch views and restart Editor; confirm the same saved value.
 - Generate from text and microphone with the setting ON/OFF; inspect Engine requests for session_id or initial pose only when enabled. Continuous prefetch should use the previous endpoint only when enabled. File generation without calibration should warn and still work.
 - Confirm existing runtime C# call defaults are unchanged. No AEC changes.
+
+## 0.4.2 (Unity verification pending)
+
+- Select one of two calibrated scene MotionPlayers in Edit Mode. Save the scene. Enter/exit Play Mode using both Unity toolbar and Studio; verify same target, even if Hierarchy selects a different object. Repeat with domain reload disabled and after reopening Studio/Editor. Test unsaved scene within same session, and unloaded/deleted target (no silent substitution).
+- Use Connection tab: check voice and pose WebSockets with trusted TLS ON; expect ready. Self-signed/untrusted development server: TLS ON must reject; explicitly turn OFF and repeat; expect ready using SslStream. Check HTTPS remains unchanged. Switch origin and ensure TLS resets ON.
+- Test cancel/timeout, wrong key, upgrade rejection, auto voice and actual pose/autonomous motion on the same endpoint. No global TLS callback should be changed. No microphone or avatar is required for ready diagnostics.
+- RFC upgrade validator unit tests are included but not executed in this environment. Unity compilation, TLS interoperability, scene persistence and playback require real Editor testing.
