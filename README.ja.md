@@ -1,4 +1,4 @@
-# MotionAI-Unity v0.4.5
+# MotionAI-Unity v0.4.6
 
 [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) を Unity 6 から利用するためのオープンソースSDK（技術検証版）です．Unity CLIは不要です．VRMと一般的なHumanoidの骨格を共通の処理で扱います．[English](README.md)
 
@@ -137,3 +137,5 @@ Play Modeの「モーション → 音声 → マイク入力テスト（ロー�
 Studioでは「接続」タブだけで設定します．MotionPlayerのInspectorの接続欄は単独実行・ビルド用の折りたたみに移動しました．Studioの接続先はシーンの設定を変更しません．ビルド用には任意で `Assets/Resources/MotionAI/Connection.asset` に共通URLを保存できます．TLS検証はONで保存し，APIキーはコピーしません．実行時は `SetApiKey` または `MOTION_API_KEY` を使います．共通設定がない場合は従来の個別設定が有効です．Studioの操作時はStudio設定が優先されます．
 
 Play Modeで「モーション → 音声」を開き，実際のマイク名を選びます．録音周波数は自動（Unityの音声出力周波数）を最初に試し，無音なら48/44.1/16 kHzを比較します．「マイク入力テスト（ローカルのみ）」の入力時間・書込位置・ピーク・RMSを確認します．Unityを前面にするかRun In Backgroundを有効にし，一時停止やProject SettingsのAudio無効化がないことを確認してください．「5秒間ローカル録音」はサーバへ送信せず，明示操作で16kHzモノラルWAVとして保存できます．スピーカー再生は行いません．Unity実機によるマイク動作確認は未実施です．
+
+自律動作の姿勢セッション設定（v0.4.6）：認識ウィンドウ4秒，認識間隔2秒，ACK受信有効期限1.25秒，ACK待機0.75秒が初期値です．「自律動作」タブで変更し，姿勢セッションを再接続してください．診断の `pose_ack_age` はACK受信後の経過時間に変更されました．`acknowledged_pose_age` はACK済み姿勢の取得からの経過時間です．

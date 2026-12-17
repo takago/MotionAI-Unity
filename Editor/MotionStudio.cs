@@ -31,6 +31,7 @@ namespace MotionAI.Editor
         bool voiceTab,voiceManual,voiceActive,voiceRecording,voiceFinish,voiceMonitor;
         VoiceCaptureStats voiceStats;
         float voiceThreshold=.5f,voiceLevel;
+        float poseWindow=4,poseHop=2,poseAckTimeout=1.25f,poseAckWait=.75f;
         int voiceSampleRate;
         byte[] localMicWav;
         string voiceDevice="",voiceState="",voiceJob="",voiceTranscript="",voicePrompt="",voiceError="";
@@ -42,6 +43,7 @@ namespace MotionAI.Editor
             inputLanguage=EditorPrefs.GetString(Pref("inputLanguage"),"auto");outputLanguage=EditorPrefs.GetString(Pref("outputLanguage"),"ja");policy=EditorPrefs.GetString(Pref("policy"),"");
             duration=Mathf.Clamp(EditorPrefs.GetFloat(Pref("duration"),4),.2f,60);steps=Mathf.Clamp(EditorPrefs.GetInt(Pref("steps"),4),1,10);
             sse=EditorPrefs.GetBool(Pref("sse"),false);progressive=EditorPrefs.GetBool(Pref("progressive"),false);lan=EditorPrefs.GetBool(Pref("lan"),false);fromPose=EditorPrefs.GetBool(Pref("conditionMotionPose"),true);japanese=EditorPrefs.GetBool(Pref("japanese"),Application.systemLanguage==SystemLanguage.Japanese);liveRecognition=EditorPrefs.GetBool(Pref("liveRecognition"),false);
+            poseWindow=Mathf.Clamp(EditorPrefs.GetFloat(Pref("poseWindow"),4),.2f,9.8f);poseHop=Mathf.Clamp(EditorPrefs.GetFloat(Pref("poseHop"),2),.2f,poseWindow);poseAckTimeout=Mathf.Clamp(EditorPrefs.GetFloat(Pref("poseAckTimeout"),1.25f),.5f,3);poseAckWait=Mathf.Clamp(EditorPrefs.GetFloat(Pref("poseAckWait"),.75f),0,1);
             behaviorMode=(BehaviorMode)EditorPrefs.GetInt(Pref("behaviorMode"),0);if(!Enum.IsDefined(typeof(BehaviorMode),behaviorMode))behaviorMode=BehaviorMode.Off;
             rememberKey=EditorPrefs.GetBool(Pref("rememberKey"),false);verifyTls=EditorPrefs.GetBool(Pref("verifyTls"),true);
             voiceTab=EditorPrefs.GetBool(Pref("voiceTab"),false);voiceManual=EditorPrefs.GetBool(Pref("voiceManual"),false);
@@ -52,6 +54,7 @@ namespace MotionAI.Editor
         {
             EditorPrefs.SetString(Pref("url"),url);EditorPrefs.SetString(Pref("prompt"),prompt);EditorPrefs.SetString(Pref("inputLanguage"),inputLanguage);EditorPrefs.SetString(Pref("outputLanguage"),outputLanguage);EditorPrefs.SetString(Pref("policy"),policy);
             EditorPrefs.SetFloat(Pref("duration"),duration);EditorPrefs.SetInt(Pref("steps"),steps);EditorPrefs.SetBool(Pref("sse"),sse);EditorPrefs.SetBool(Pref("progressive"),progressive);EditorPrefs.SetBool(Pref("lan"),lan);EditorPrefs.SetBool(Pref("conditionMotionPose"),fromPose);EditorPrefs.SetBool(Pref("japanese"),japanese);EditorPrefs.SetBool(Pref("liveRecognition"),liveRecognition);EditorPrefs.SetInt(Pref("behaviorMode"),(int)behaviorMode);
+            EditorPrefs.SetFloat(Pref("poseWindow"),poseWindow);EditorPrefs.SetFloat(Pref("poseHop"),poseHop);EditorPrefs.SetFloat(Pref("poseAckTimeout"),poseAckTimeout);EditorPrefs.SetFloat(Pref("poseAckWait"),poseAckWait);
             EditorPrefs.SetBool(Pref("verifyTls"),verifyTls);EditorPrefs.SetBool(Pref("rememberKey"),rememberKey);SessionState.SetString(Pref("sessionKey"),key??"");
             EditorPrefs.SetBool(Pref("voiceTab"),voiceTab);EditorPrefs.SetBool(Pref("voiceManual"),voiceManual);EditorPrefs.SetInt(Pref("voiceSampleRate"),voiceSampleRate);EditorPrefs.SetString(Pref("voiceDevice"),voiceDevice);EditorPrefs.SetFloat(Pref("voiceThreshold"),voiceThreshold);
             if(rememberKey&&!string.IsNullOrEmpty(key))EditorPrefs.SetString(Pref("key"),key);else EditorPrefs.DeleteKey(Pref("key"));
@@ -345,7 +348,7 @@ namespace MotionAI.Editor
             {
                 GUILayout.Label("MotionAI Studio",EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("0.4.5",EditorStyles.miniLabel);
+                GUILayout.Label("0.4.6",EditorStyles.miniLabel);
                 if(GUILayout.Button(japanese?"EN":"日本語",EditorStyles.miniButton,GUILayout.Width(55))){japanese=!japanese;SaveSettings();}
             }
             var names=new[]{T("Motion","モーション"),T("Files","ファイル"),T("Behavior","自律動作"),T("Connection","接続")};
@@ -711,8 +714,17 @@ namespace MotionAI.Editor
             if(reason!=null&&(session==null||!session.Running)){Notice(reason,MessageType.Warning);if(Button(T("Set up playback target","再生対象を設定")))Go(Page.Motion);}
             using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                using(new EditorGUI.DisabledScope((session!=null&&session.Running)||cancel!=null))liveRecognition=EditorGUILayout.ToggleLeft(T("Enable live motion recognition","連続モーション認識を有効にする"),liveRecognition);
-                if(Button(T("Connect pose session","姿勢セッションを接続"),true,reason==null&&(session==null||!session.Running)))TryAction(()=>{Configure();if(session==null)session=player.gameObject.AddComponent<SharedPoseSession>();session.recognize=liveRecognition;session.outputLanguage=outputLanguage;ConnectPose(session);});
+                using(new EditorGUI.DisabledScope((session!=null&&session.Running)||cancel!=null))
+                {
+                    EditorGUI.BeginChangeCheck();
+                    liveRecognition=EditorGUILayout.ToggleLeft(T("Enable live motion recognition","連続モーション認識を有効にする"),liveRecognition);
+                    if(liveRecognition){poseWindow=Mathf.Round(EditorGUILayout.Slider(T("Recognition window (s)","認識ウィンドウ（秒）"),poseWindow,.2f,9.8f)*20)/20;poseHop=Mathf.Round(EditorGUILayout.Slider(T("Recognition hop (s)","認識間隔（秒）"),Mathf.Min(poseHop,poseWindow),.2f,poseWindow)*20)/20;}
+                    poseAckTimeout=EditorGUILayout.Slider(T("ACK timeout (s)","ACK受信の有効期限（秒）"),poseAckTimeout,.5f,3);
+                    poseAckWait=EditorGUILayout.Slider(T("Wait for fresh ACK (s)","新しいACKの待ち時間（秒）"),poseAckWait,0,1);
+                    if(Button(T("Reset pose settings","姿勢セッション設定を初期値に戻す"))){poseWindow=4;poseHop=2;poseAckTimeout=1.25f;poseAckWait=.75f;GUI.changed=true;}
+                    if(EditorGUI.EndChangeCheck())SaveSettings();
+                }
+                if(Button(T("Connect pose session","姿勢セッションを接続"),true,reason==null&&(session==null||!session.Running)))TryAction(()=>{Configure();if(session==null)session=player.gameObject.AddComponent<SharedPoseSession>();session.recognize=liveRecognition;session.outputLanguage=outputLanguage;session.window=poseWindow;session.hop=poseHop;session.ackTimeout=poseAckTimeout;session.ackWait=poseAckWait;ConnectPose(session);});
                 if(session!=null)
                 {
                     Notice(session.Status,session.Status.StartsWith("Error")?MessageType.Error:MessageType.Info);
@@ -753,28 +765,35 @@ namespace MotionAI.Editor
                 default:return string.IsNullOrEmpty(stage)?T("Waiting for Engine status","Engineの状態通知待ち"):stage;
             }
         }
+        static string AgeText(double age)=>double.IsInfinity(age)?"—":age.ToString("F3")+" s";
+        static JToken AgeJson(double age)=>double.IsInfinity(age)?JValue.CreateNull():new JValue(age);
         void DrawBehaviorDiagnostics(SharedPoseSession session)
         {
             string stage=session.BehaviorStatus?.Value<string>("stage")??"",detail=session.BehaviorStatus?.Value<string>("detail")??"";
             var j=session.BehaviorStatus;
-            string age=double.IsInfinity(session.PoseAckAge)?"—":session.PoseAckAge.ToString("F2")+" s";
+
             Heading(T("Autonomous status","自律動作の状態"));
             Notice(BehaviorStage(stage)+(stage.Length>0?"  ("+session.StageAge.ToString("F1")+" s)":"")+(detail.Length>0?"\n"+detail:""));
             if(j!=null){
                 foreach(var pair in new[]{("current_prompt",T("Current motion","現在の動作")),("next_prompt",T("Next motion","次の動作")),("goal",T("Goal","目標"))}){
                     string value=j.Value<string>(pair.Item1);if(!string.IsNullOrEmpty(value)){EditorGUILayout.LabelField(pair.Item2,EditorStyles.miniLabel);EditorGUILayout.LabelField(value,EditorStyles.wordWrappedLabel);}}
             }
-            EditorGUILayout.LabelField(T("Pose ACK age","姿勢ACK経過時間"),age);
-            if(!session.IsFresh)Notice(T("No fresh pose acknowledgement. Check pose streaming and Game view focus.","新しい姿勢ACKがありません．姿勢送信とGameビューのフォーカスを確認してください．"),MessageType.Warning);
+            EditorGUILayout.LabelField(T("ACK receipt age","ACK受信後の経過時間"),AgeText(session.PoseAckAge));
+            EditorGUILayout.LabelField(T("Acknowledged pose age","ACK済み姿勢の経過時間"),AgeText(session.AcknowledgedPoseAge));
+            EditorGUILayout.LabelField(T("Capture to ACK latency","姿勢取得からACK受信まで"),AgeText(session.PoseAckTransit));
+            EditorGUILayout.LabelField(T("Local capture age","最新の姿勢取得からの時間"),AgeText(session.PoseCaptureAge));
+            EditorGUILayout.LabelField(T("Deferred / recovered motions","ACK待機 / 待機後の再生"),$"{session.DeferredMotions} / {session.RecoveredMotions}");
+            if(session.WaitingForAck)Notice(T("Motion received; waiting for a fresh ACK: ","モーション受信済み・新しいACKを待機中：")+AgeText(session.AckWaitAge));
+            if(!session.IsFresh&&!session.WaitingForAck)Notice(T("No fresh pose acknowledgement. Check pose streaming and Game view focus.","新しい姿勢ACKがありません．姿勢送信とGameビューのフォーカスを確認してください．"),MessageType.Warning);
             EditorGUILayout.LabelField(T("Pose captured / sent / ACK seq","姿勢取得 / 送信 / ACK番号"),$"{session.PoseFramesCaptured} / {session.PoseFramesSent} / {session.LastAcknowledgedSequence}");
             EditorGUILayout.LabelField(T("Motion accepted / finished / rejected","動作受信 / 完了 / 拒否"),$"{session.AcceptedMotions} / {session.FinishedMotions} / {session.RejectedMotions}");
-            if(!string.IsNullOrEmpty(session.LastRejection))Notice(T("Last motion rejection: ","直近の動作拒否理由：")+session.LastRejection,MessageType.Warning);
+            if(!string.IsNullOrEmpty(session.LastRejection))Notice(T("Last motion rejection: ","直近の動作拒否理由：")+session.LastRejection+" (ACK: "+AgeText(session.LastRejectedAckAge)+", pose: "+AgeText(session.LastRejectedPoseAge)+")",MessageType.Warning);
             if(!string.IsNullOrEmpty(session.LastBehaviorError))Notice(T("Last Engine error: ","直近のEngineエラー：")+session.LastBehaviorError,MessageType.Warning);
             if(session.mode==BehaviorMode.Off&&session.LastModeChange=="manual_motion_or_stop")Notice(T("Autonomy stopped by manual motion or Stop.","手動動作または停止操作で自律動作が解除されました．"));
             var metrics=j?["metrics"] as JObject;
             if(metrics!=null){foreach(var pair in new[]{("recognition_seconds",T("Recognition","認識")),("planning_seconds",T("Planning","計画")),("generation_seconds",T("Generation","生成")),("gap_seconds",T("Inter-motion gap","動作間の待ち時間"))}){var v=metrics.Value<double?>(pair.Item1);if(v.HasValue)EditorGUILayout.LabelField(pair.Item2,v.Value.ToString("F2")+" s");}}
             if(Button(T("Copy behavior diagnostics","自律動作の診断情報をコピー"))){
-                var safe=new JObject{["mode"]=session.mode.ToString(),["connection"]=session.Status,["stage"]=stage,["detail"]=detail,["stage_seconds"]=session.StageAge,["pose_ack_age"]=double.IsInfinity(session.PoseAckAge)?JValue.CreateNull():new JValue(session.PoseAckAge),["captured"]=session.PoseFramesCaptured,["sent"]=session.PoseFramesSent,["ack_seq"]=session.LastAcknowledgedSequence,["accepted"]=session.AcceptedMotions,["finished"]=session.FinishedMotions,["rejected"]=session.RejectedMotions,["last_rejection"]=session.LastRejection,["last_error"]=session.LastBehaviorError,["last_mode_change"]=session.LastModeChange,["metrics"]=metrics?.DeepClone()??new JObject()};
+                var safe=new JObject{["mode"]=session.mode.ToString(),["connection"]=session.Status,["stage"]=stage,["detail"]=detail,["stage_seconds"]=session.StageAge,["pose_ack_age"]=AgeJson(session.PoseAckAge),["acknowledged_pose_age"]=AgeJson(session.AcknowledgedPoseAge),["pose_ack_transit"]=AgeJson(session.PoseAckTransit),["pose_capture_age"]=AgeJson(session.PoseCaptureAge),["ack_timeout"]=session.ackTimeout,["ack_wait"]=session.ackWait,["recognition_window"]=session.window,["recognition_hop"]=session.hop,["waiting_for_ack"]=session.WaitingForAck,["deferred"]=session.DeferredMotions,["recovered"]=session.RecoveredMotions,["last_rejected_ack_age"]=AgeJson(session.LastRejectedAckAge),["last_rejected_pose_age"]=AgeJson(session.LastRejectedPoseAge),["captured"]=session.PoseFramesCaptured,["sent"]=session.PoseFramesSent,["ack_seq"]=session.LastAcknowledgedSequence,["accepted"]=session.AcceptedMotions,["finished"]=session.FinishedMotions,["rejected"]=session.RejectedMotions,["last_rejection"]=session.LastRejection,["last_error"]=session.LastBehaviorError,["last_mode_change"]=session.LastModeChange,["metrics"]=metrics?.DeepClone()??new JObject()};
                 EditorGUIUtility.systemCopyBuffer=safe.ToString();
             }
         }

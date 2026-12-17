@@ -74,3 +74,10 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 
 - In Inspector, verify connection fields are collapsed; Studio-generated requests use the Studio URL and leave serialized fields unchanged. Test shared runtime profile, explicit local override and environment key; verify no secret copied and profile TLS defaults to ON.
 - Test local mic monitor and five-second WAV capture without server, at Auto / 16 / 44.1 / 48 kHz, including ring wrap and pause/focus. Verify actual sample rate, advancing cursor, nonzero RMS, WAV contents and no audio egress. Test both voice modes after the local test. Unity tests include rate selection, ring safety and connection precedence.
+
+## 0.4.6 (Unity verification pending)
+
+- Start a fresh pose session; enable autonomous mode with window 4 s / hop 2 s and default ACK settings. Compare accepted/rejected, deferred/recovered, receipt age, sample age and transit time with 0.4.5 over several minutes. Diagnostic pose_ack_age now means receipt age.
+- Delay ACKs while a motion arrives; confirm one pending motion plays only when fresh before the wait expires, otherwise one rejection. Stop/change revision/manual motion/disconnect during wait; no deferred playback afterward. Freeze/pause Unity; stale data must not keep the Engine alive. Check reconnect and both TLS modes.
+- Change recognition window/hop and reconnect; validate .2 <= hop <= window <= 9.8. Test voice, text, pose conditioning and target persistence unchanged.
+- Added NUnit tests for separate freshness clocks and bounded pending decision. Unity compile and actual Editor/network behavior require real Editor verification.

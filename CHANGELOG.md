@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.6 — Pose ACK timing and autonomous transport
+
+- Run pose WebSocket send/receive and JSON serialization/parsing on background workers. Unity capture and playback remain on the main thread; use bounded queues and latest-frame/state mailboxes.
+- Separate ACK receipt age, acknowledged sample age and local capture age. Default receipt timeout 1.25 s, independent sample/capture safety limits retained.
+- Briefly defer an otherwise eligible behavior motion for a fresh ACK (default 0.75 s); cancel on mode/revision changes, busy player or timeout. Report deferred/recovered counts and last rejection ages.
+- Studio exposes persistent recognition window/hop and ACK timing controls; reconnect to apply. Existing recognition defaults unchanged. Voice, TLS transport, Engine protocol unchanged.
+
 ## 0.4.5 — Autonomous diagnostics and pose cadence
 
 - Show Engine stage, reason, elapsed time, pose ACK freshness, motion accept/finish/reject counts and timing metrics in Studio; copy diagnostics without including connection credentials. Warn about manual commands ending autonomy and Hold Last Pose.

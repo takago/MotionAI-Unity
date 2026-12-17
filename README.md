@@ -1,4 +1,4 @@
-# MotionAI-Unity 0.4.5
+# MotionAI-Unity 0.4.6
 
 An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
 
@@ -124,3 +124,5 @@ In Play Mode, Motion → Voice → Test microphone (local only) checks the devic
 For Studio use, configure only Connection. The MotionPlayer Inspector hides standalone connection fields in a foldout. Studio binds its project preferences to each controlled player without changing scene connection fields. For script/build use, optionally create a shared runtime profile from Connection; it saves a URL to `Assets/Resources/MotionAI/Connection.asset`, with TLS verification ON and no token. Supply the token via `SetApiKey` or `MOTION_API_KEY`. Without a profile the legacy player fields still work; enable the standalone override to use those fields even with a profile. Studio operations take precedence for their target until the binding is cleared or the player is disabled.
 
 In Play Mode, select an explicitly named microphone in Motion → Voice, use Auto capture rate (Unity audio output rate), then Test microphone (local only). If silent, try 48000 / 44100 / 16000 Hz. Inspect elapsed samples, write position, peak and RMS; a moving cursor with silent samples is different from a stalled microphone. Keep Unity focused or enable Run In Background, ensure Unity Audio is enabled, and do not pause Play Mode. The new five-second local recording can be explicitly saved as a 16 kHz mono WAV; no audio is sent or written unless you choose Save. This does not play audio through speakers. Native microphone behavior is not verified here.
+
+Autonomous pose settings (v0.4.6): default recognition window 4 s, hop 2 s, ACK receipt timeout 1.25 s, and fresh-ACK wait 0.75 s. Change in the Behavior tab before connecting (reconnect to apply). Diagnostic `pose_ack_age` now measures time since ACK receipt; `acknowledged_pose_age` measures time since the acknowledged sample was captured.

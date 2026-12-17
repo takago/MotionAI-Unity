@@ -17,6 +17,29 @@ namespace MotionAI.Tests
             Assert.AreEqual(.35,Next(.05,.321),1e-9);
             Assert.AreEqual(.1,Next(.1,.09),1e-9);
         }
+        static object PoseMethod(string name,params object[] args)=>typeof(SharedPoseSession).GetMethod(name,System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).Invoke(null,args);
+        [Test] public void AckReceiptAndSampleAgeAreIndependent()
+        {
+            bool Fresh(double now,double receipt,double sample,double capture,double timeout)=>(bool)PoseMethod("Fresh",now,receipt,sample,capture,timeout);
+            Assert.IsTrue(Fresh(10,9.7,9.05,9.98,1.25)); // old .75 capture-age rule rejected this
+            Assert.IsFalse(Fresh(10,9.7,8.6,9.98,3)); // excessive transit
+            Assert.IsFalse(Fresh(10,9.7,9.05,9,3)); // stalled local capture
+            Assert.IsFalse(Fresh(10,8.9,8.8,9.98,.75)); // expired receipt
+            Assert.IsFalse(Fresh(10,9.9,8.4,9.98,3)); // ancient sample
+            Assert.IsFalse(Fresh(10,-1,-1,9.98,3)); // no ACK
+        }
+        [Test] public void PendingMotionWaitIsBounded()
+        {
+            int Decide(bool fresh,double now,bool deferred)=>(int)PoseMethod("PendingDecision",fresh,now,10d,10.75d,deferred);
+            Assert.AreEqual(0,Decide(false,10.1,false));
+            Assert.AreEqual(1,Decide(true,10.5,true));
+            Assert.AreEqual(2,Decide(false,10.75,true));
+            Assert.AreEqual(2,Decide(true,10.8,true));
+            Assert.AreEqual(2,Decide(true,10.8,false));
+            Assert.AreEqual(1,(int)PoseMethod("PendingDecision",true,10.01d,10d,10d,false));
+            Assert.AreEqual(2,Decide(true,11.1,false));
+            Assert.AreEqual(1,Decide(true,10.01,false));
+        }
         // RFC 6455 example handshake; validates the new transport's HTTP upgrade before framing.
         static void ValidateUpgrade(string headers)
         {
