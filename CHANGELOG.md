@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 — Inline connection feedback
+
+- Display connection/model checks immediately below their buttons: pending, healthy, partial, failed or cancelled. Show request URL, expandable copyable details and local cancellation.
+- Distinguish healthy Engine from degraded/unavailable backends or a reachable model listing; do not claim authentication or generation has been verified. Clear results when connection settings change. Use a 30-second timeout per diagnostic request.
+- Unity compilation and visual verification remain pending.
+
 ## 0.2.4 — Studio settings and connection diagnostics
 
 - Persist Studio settings per project using EditorPrefs, and retain tokens during the Editor session using SessionState. Optional unencrypted token persistence requires explicit confirmation; clearing the saved token disables persistence.
