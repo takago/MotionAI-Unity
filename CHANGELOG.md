@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 — Unity package import fix
+
+- Remove legacy `optionalUnityReferences` from the test assembly definition to avoid duplicate TestRunner references; retain explicit NUnit, TestRunner and Newtonsoft.Json references.
+- Add TAKAGO LAB author metadata and documentation, changelog and license links.
+- Unity recompilation and runtime verification are pending.
+
 ## 0.2.2 — FusionVRM 0.43.0 source review
 
 - Match ARDY split SSE `hips` / `tracks` data and absolute key times; validate metadata, frame order, skeleton consistency and final frame count before progressive completion.

@@ -24,7 +24,7 @@ namespace MotionAI.Editor
         async void Run(Func<CancellationToken,Task> work){if(cancel!=null)return;var c=new CancellationTokenSource();cancel=c;status="Working";Repaint();try{await work(c.Token);status="Ready";}catch(OperationCanceledException){status="Cancelled";}catch(Exception e){status=e.Message;Debug.LogException(e);}finally{if(cancel==c)cancel=null;c.Dispose();Repaint();}}
         async void ConnectPose(SharedPoseSession session){try{await session.ConnectAsync();}catch(Exception e){status=e.Message;Repaint();}}
         void Save(string ext,string name,Action<string> write){try{var path=EditorUtility.SaveFilePanel("Save "+ext,"",name,ext);if(!string.IsNullOrEmpty(path))write(path);}catch(Exception e){status=e.Message;}}
-        void OnGUI(){scroll=EditorGUILayout.BeginScrollView(scroll);japanese=EditorGUILayout.ToggleLeft("日本語",japanese);EditorGUILayout.LabelField("MotionAI Studio 0.2.2",EditorStyles.boldLabel);
+        void OnGUI(){scroll=EditorGUILayout.BeginScrollView(scroll);japanese=EditorGUILayout.ToggleLeft("日本語",japanese);EditorGUILayout.LabelField("MotionAI Studio 0.2.3",EditorStyles.boldLabel);
             url=EditorGUILayout.TextField("API URL",url);key=EditorGUILayout.PasswordField("Bearer token",key);lan=EditorGUILayout.ToggleLeft(T("Allow trusted LAN HTTP","信頼できるLANでHTTPを許可"),lan);
             inputLanguage=EditorGUILayout.TextField(T("Input language (auto/en/ja)","入力言語 (auto/en/ja)"),inputLanguage);outputLanguage=EditorGUILayout.TextField(T("Output language","出力言語"),outputLanguage);
             if(GUILayout.Button(T("Engine defaults","Engine標準設定")))Run(async ct=>description=(await Client().DefaultsAsync(ct)).ToString());
