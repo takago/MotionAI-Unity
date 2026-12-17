@@ -49,7 +49,7 @@ namespace MotionAI
             string value=(baseUrl??"").Trim();
             if(!Uri.TryCreate(value,UriKind.Absolute,out var u)||(u.Scheme!="https"&&u.Scheme!="http")||string.IsNullOrEmpty(u.Host)||!string.IsNullOrEmpty(u.UserInfo)||!string.IsNullOrEmpty(u.Query)||!string.IsNullOrEmpty(u.Fragment))throw new ArgumentException("Invalid API Base URL (use HTTP or HTTPS, without credentials, query or fragment)");
             string path=u.AbsolutePath.TrimEnd('/');
-            foreach(var suffix in new[]{"/v1/motions/generations","/v1/motions/descriptions","/v1/motions/defaults","/v1/motions/voice","/v1/motions/poses/realtime","/v1/models","/v1","/health"})
+            foreach(var suffix in new[]{"/v1/motions/generations","/v1/motions/descriptions","/v1/motions/defaults","/v1/motions/voice/live","/v1/motions/voice/prepare","/v1/motions/voice/status","/v1/motions/voice","/v1/motions/poses/realtime","/v1/models","/v1","/health"})
                 if(path.EndsWith(suffix,StringComparison.Ordinal)){path=path.Substring(0,path.Length-suffix.Length);break;}
             return u.GetLeftPart(UriPartial.Authority)+path;
         }
@@ -74,7 +74,9 @@ namespace MotionAI
         public async Task<JObject> HealthAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/health"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
         public async Task<JObject> DefaultsAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/v1/motions/defaults"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
         public async Task<JObject> ModelsAsync(CancellationToken ct=default){using(var r=Configure(UnityWebRequest.Get(root+"/v1/models"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
-        public Uri PoseSocketUri(){var u=new Uri(root);if(u.Scheme=="http"&&!u.IsLoopback&&!AllowInsecureRemoteHttp)throw new InvalidOperationException("Remote HTTP is disabled");return new UriBuilder(root+"/v1/motions/poses/realtime"){Scheme=u.Scheme=="https"?"wss":"ws"}.Uri;}
+        public Uri PoseSocketUri()=>SocketUri("/v1/motions/poses/realtime");
+        public Uri VoiceSocketUri()=>SocketUri("/v1/motions/voice/live");
+        Uri SocketUri(string path){var u=new Uri(root);if(u.Scheme=="http"&&!u.IsLoopback&&!AllowInsecureRemoteHttp)throw new InvalidOperationException("Remote HTTP is disabled");return new UriBuilder(root+path){Scheme=u.Scheme=="https"?"wss":"ws"}.Uri;}
         internal void AuthenticateSocket(System.Net.WebSockets.ClientWebSocket ws)
         {
             if(new Uri(root).Scheme=="https"&&!VerifyTlsCertificate){
@@ -96,6 +98,16 @@ namespace MotionAI
             void Pump(){if(h.Failure!=null)throw new IOException(h.Failure);while(h.Events.TryDequeue(out var line)){if(line=="[DONE]"){done=true;continue;}var j=JObject.Parse(line);string type=j.Value<string>("type")??j.Value<string>("event");if(type=="error")throw new IOException("Generation stream reported an error: "+((string)j["error"]?["message"]??j.Value<string>("message")??"unknown"));if(type=="final"||j["vrma_base64"]!=null){var b=j.Value<string>("vrma_base64")??throw new IOException("Missing final VRMA");if(b.Length>VrmaCodec.MaxBytes*2)throw new IOException("VRMA too large");result=Convert.FromBase64String(b);if(result.Length>VrmaCodec.MaxBytes)throw new IOException("VRMA too large");}onEvent?.Invoke(j);}}
             using(var r=JsonRequest("/v1/motions/generations",options.ToJson(true),h)){r.SetRequestHeader("Accept","text/event-stream");await Send(r,ct,Pump);}
             if(result==null||!done)throw new IOException("Incomplete generation SSE response");return result;
+        }
+        public async Task<JObject> VoiceStatusAsync(CancellationToken ct=default)
+        {using(var r=Configure(UnityWebRequest.Get(root+"/v1/motions/voice/status"))){await Send(r,ct);return JObject.Parse(r.downloadHandler.text);}}
+        public async Task<VoicePlan> PrepareVoiceAsync(byte[] wav,string language=null,string outputLanguage=null,CancellationToken ct=default)
+        {
+            if(wav==null||wav.Length==0||wav.Length>16*1024*1024)throw new ArgumentException("Audio must be 1 byte to 16 MiB");
+            var form=new List<IMultipartFormSection>{new MultipartFormFileSection("file",wav,"recording.wav","audio/wav")};
+            if(!string.IsNullOrWhiteSpace(language))form.Add(new MultipartFormDataSection("language",language));
+            if(!string.IsNullOrWhiteSpace(outputLanguage))form.Add(new MultipartFormDataSection("output_language",outputLanguage));
+            using(var r=Configure(UnityWebRequest.Post(root+"/v1/motions/voice/prepare",form))){await Send(r,ct);return VoicePlan.Parse(JObject.Parse(r.downloadHandler.text));}
         }
         public async Task<byte[]> GenerateVoiceAsync(byte[] audio,string filename="input.wav",int steps=4,string language=null,string outputLanguage=null,string sessionId=null,Pose initialPose=null,CancellationToken ct=default,Pose targetPose=null)
         {

@@ -58,7 +58,7 @@ namespace MotionAI
         void Update(){if(Rig!=null)Rig.RestoreBaseline();}
         void SetBuffering(bool value){if(IsBuffering!=value){IsBuffering=value;BufferingChanged?.Invoke(value);}}
         void CancelOperation(){var old=operation;operation=null;if(old!=null)old.Cancel();IsGenerating=false;}
-        CancellationTokenSource Begin(){CancelOperation();operation=new CancellationTokenSource();return operation;}
+        CancellationTokenSource Begin(CancellationToken ct=default){CancelOperation();operation=CancellationTokenSource.CreateLinkedTokenSource(ct,CancellationToken.None);return operation;}
         void End(CancellationTokenSource c){if(operation==c){operation=null;IsGenerating=false;}c.Dispose();}
         void ThrowIfStale(CancellationTokenSource c){c.Token.ThrowIfCancellationRequested();if(operation!=c)throw new OperationCanceledException();}
         public void StopImmediate(){ManualMotionRequested?.Invoke();CancelOperation();queue.Clear();current=null;lastLayer=null;fadeFrom=null;displayedPose=null;stopping=false;ended=false;growing=false;streamComplete=false;havePreviousHip=false;SetBuffering(false);CurrentPrompt="";if(Rig!=null)Rig.RestoreBaseline();}
@@ -72,8 +72,8 @@ namespace MotionAI
         {ThrowIfStale(c);IsGenerating=true;GenerationStarted?.Invoke(r.Input);try{string key=cacheSeeded&&r.Seed.HasValue&&!useSse&&string.IsNullOrEmpty(r.SessionId)?MotionCache.Key(baseUrl,r):null;byte[] b=key==null?null:MotionCache.Load(key);if(b==null){var api=CreateClient();b=useSse?await api.GenerateStreamAsync(r,j=>{ThrowIfStale(c);StreamEvent?.Invoke(j);evt?.Invoke(j);},c.Token):await api.GenerateAsync(r,c.Token);ThrowIfStale(c);VrmaCodec.Read(b);if(key!=null)try{MotionCache.Save(key,b);}catch(IOException){}}ThrowIfStale(c);GenerationFinished?.Invoke();return b;}finally{if(operation==c)IsGenerating=false;}}
         // Task completes when generation is finished (not when playback ends).
         public Task GenerateAndPlayAsync(string prompt,float duration=4,int steps=4,bool repeat=false,long? seed=null,bool fromCurrentPose=false)=>GenerateAndPlayAsync(Options(prompt,duration,steps,seed),repeat,fromCurrentPose);
-        public async Task GenerateAndPlayAsync(GenerationRequest request,bool repeat=false,bool fromCurrentPose=false)
-        {ManualMotionRequested?.Invoke();Check();var c=Begin();queue.Clear();var provisional=new MotionData();bool started=false,validChunks=true;try{if(fromCurrentPose&&request.InitialPose==null&&string.IsNullOrEmpty(request.SessionId)){var session=GetComponent<SharedPoseSession>();if(session!=null&&session.IsFresh)request.SessionId=session.SessionId;else request.InitialPose=displayedPose??Rig.CapturePose();}
+        public async Task GenerateAndPlayAsync(GenerationRequest request,bool repeat=false,bool fromCurrentPose=false,CancellationToken ct=default)
+        {ct.ThrowIfCancellationRequested();ManualMotionRequested?.Invoke();Check();var c=Begin(ct);queue.Clear();var provisional=new MotionData();bool started=false,validChunks=true;try{if(fromCurrentPose&&request.InitialPose==null&&string.IsNullOrEmpty(request.SessionId)){var session=GetComponent<SharedPoseSession>();if(session!=null&&session.IsFresh)request.SessionId=session.SessionId;else request.InitialPose=displayedPose??Rig.CapturePose();}
                 var b=await GenerateWithPoseFallback(request,c,fromCurrentPose,j=>{
                     if(!progressivePlayback||repeat||!validChunks)return;
                     try{switch(j.Value<string>("type")){
@@ -84,7 +84,7 @@ namespace MotionAI
                 });
                 ThrowIfStale(c);LastVrma=b;var final=VrmaCodec.Read(b);if(!started){StartEntry(new Entry{Data=final,Prompt=request.Input},repeat);}else{streamComplete=true;growing=false;SetBuffering(false);} // never replace already played provisional data
 
-            }catch(OperationCanceledException){throw;}catch(Exception e){if(operation==c){if(started){current=null;stopping=lastLayer!=null;stopTime=0;stopFromWeight=lastLayerWeight;SetBuffering(false);}Failed?.Invoke(e.Message);}throw;}finally{End(c);}}
+            }catch(OperationCanceledException){if(operation==c&&started)Stop();throw;}catch(Exception e){if(operation==c){if(started){current=null;stopping=lastLayer!=null;stopTime=0;stopFromWeight=lastLayerWeight;SetBuffering(false);}Failed?.Invoke(e.Message);}throw;}finally{End(c);}}
         async Task<byte[]> GenerateWithPoseFallback(GenerationRequest r,CancellationTokenSource c,bool allowFallback,Action<JObject> evt)
         {
             try{return await Generate(r,c,evt);}catch(MotionHttpException e)when(e.StatusCode==409&&allowFallback&&r.InitialPose==null&&!string.IsNullOrEmpty(r.SessionId)){

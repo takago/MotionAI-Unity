@@ -1,4 +1,4 @@
-# MotionAI-Unity 0.3.0
+# MotionAI-Unity 0.4.0
 
 An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
 
@@ -69,7 +69,7 @@ No upstream AI models, character assets or third-party source code are redistrib
 
 Reviewed against VRM-Motion-Engine 0.14.6 source, commit 8d26aba9f41916e88ff44ab58cb65827a91fe23f. Adds optional language/output_language, authenticated defaults/models, voice-file generation, and a native shared-pose WebSocket component. In Play Mode, configure the ordinary motion token, then connect shared pose from Studio. Recognition is opt-in before connecting. Reconnect when changing model, connection or recognition settings. Default frame rate is 20 Hz; frames contain the 22 required named bones plus available optional finger/eye/jaw bones, normalized positions and rest-relative rotations. Positions use the connection's root origin and orientation; optional missing joints are approximated. Coordinate/rig quality is unverified. A fresh acknowledged session can condition single-shot generation; otherwise use an explicit pose. Prefetch uses the preceding clip endpoint. For automatic current-pose conditioning only, a stale-session HTTP 409 triggers one retry with an explicit local pose. Explicit conditions send all 22 body bones and omit horizontal offset by default; target poses preserve horizontal offset. No live-session cache.
 
-With recognition enabled and `behavior-v1` advertised, select Recovery or Autonomous and apply a policy. Manual playback/stop disables behavior. The client reports busy, current motion ID, revision and completion ACK. The Engine handles planning, checkpoints and prefetch; the Unity client does not guarantee seamless behavior or physical correctness. Disconnect/reconnect explicitly on errors; no automatic reconnection. Native WebSockets only (not WebGL). Audio-file generation is supported through REST; live microphone, video capture and Engine admin UI are not implemented. Engine-side Motion LLM is required for translation/autonomous behavior. No administrator key is needed.
+With recognition enabled and `behavior-v1` advertised, select Recovery or Autonomous and apply a policy. Manual playback/stop disables behavior. The client reports busy, current motion ID, revision and completion ACK. The Engine handles planning, checkpoints and prefetch; the Unity client does not guarantee seamless behavior or physical correctness. Disconnect/reconnect explicitly on errors; no automatic reconnection. Native WebSockets only (not WebGL). Audio-file generation is supported through REST; live microphone is supported in Play Mode (see below). Video capture and Engine admin UI are not implemented. Engine-side Motion LLM is required for translation/autonomous behavior. No administrator key is needed.
 
 See [pose protocol](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/pose-stream-v1.md), [behavior protocol](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/behavior-v1.md) and [REST API](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/api.md). Unity compilation, real Engine requests, WebSocket interoperation and visual retargeting remain unverified.
 
@@ -86,7 +86,7 @@ In 0.2.5, connection and model-list results appear immediately below the check b
 
 TLS verification is enabled by default and the Studio setting is saved per project. Changing the server origin resets verification to enabled. The opt-out affects only this client’s HTTPS requests (including SSE) and WSS connections where per-socket callbacks are supported. If a runtime cannot configure the WSS callback, the pose connection fails explicitly; install a trusted CA instead. Reconnect existing pose sessions after changing settings. Runtime code can set `MotionPlayer.verifyTlsCertificate` or `MotionApiClient.VerifyTlsCertificate`. Never disable verification in a public build. Check connection uses a 30-second request deadline and an Editor watchdog (35 seconds per endpoint).
 
-## Studio 0.3.0
+## Studio 0.4.0
 
 - **Motion:** character setup, Play Mode, sample prompts, duration, Generate and play, continuous generation. Advanced generation and playback settings are collapsible.
 - **Files:** bundled or local VRMA, latest generated motion, play/loop/save, recognition, text/audio generation without playback, experimental AnimationClip conversion. The last selected motion is temporarily kept in the project's Temp directory for Editor-session domain reloads; use Save VRMA for durable storage.
@@ -94,3 +94,15 @@ TLS verification is enabled by default and the Studio setting is saved per proje
 - **Connection:** URL, token, optional security settings, check results and Engine defaults.
 - The fixed footer displays operation name, elapsed time, playback progress, buffering and queue count. Stop / cancel is available on all tabs. Per-project EditorPrefs settings and token policies remain unchanged. Character playback settings are serialized on the scene component in Edit Mode; Play Mode changes are temporary.
 - Unity compilation, docking, theme rendering and live behavior of this redesign are pending user verification.
+
+## Microphone control (0.4.0)
+
+1. In **Motion**, select a calibrated character and enter Play Mode. Select **Voice**.
+2. Select a microphone (or System default). In **Auto (VAD)**, click Start microphone, wait for Listening, then speak. Engine performs VAD and returns completed WAV utterances. The client calls `/v1/motions/voice/prepare` and, only for motion commands, `/v1/motions/generations` using the returned English prompt and duration. Speech and motion command are displayed separately.
+3. Continue speaking while a motion is generated or playing. One job runs at a time, up to three utterances wait in FIFO order; new utterances are dropped if full. A completed new motion replaces playback through the existing crossfade. This is not immediate generation preemption. Current-pose conditioning defaults to ON; SSE settings are inherited.
+4. Stop microphone / cancel (or the fixed footer) stops listening, cancels local requests and clears pending commands. Server inference may not stop immediately. Closing Studio or exiting Play Mode requests cancellation.
+5. If WSS is unavailable (including Unity runtimes without individual TLS callbacks), use **Manual (REST)**: Start recording, speak, Finish recording and generate. It records up to 30 seconds and sends a WAV via HTTPS; no WebSocket/VAD.
+
+Engine requires the existing configured voice feature (`VOICE_ENABLED=1`, ASR/LLM settings) and WSS proxy support for Auto. Unity sends mono 16 kHz signed little-endian PCM in 512-sample binary frames after `ready`, with Bearer header auth and initial `threshold` JSON. The Engine owns preroll/VAD parameters; SDK does not duplicate VAD or ASR. Microphone preferences are per project; audio is not saved to disk by this client. No speaker identification or echo cancellation; use headphones where needed. TLS verification is ON by default and disabling it can expose audio/token to interception. No Engine code changes. Native Unity 6 compilation, microphone hardware, WSS TLS interoperability and actual playback remain unverified.
+
+Runtime building blocks: `VoiceInput.ListenAsync`, `VoiceInput.RecordAsync`, `MotionApiClient.PrepareVoiceAsync`, `VoicePlan`, and `MotionPlayer.GenerateAndPlayAsync` with an optional cancellation token. Call on Unity's main thread in Play Mode and provide cancellation on component teardown. For synthetic protocol testing, see `Tools/mock_voice_server.py` and `Documentation~/VERIFICATION.md`.

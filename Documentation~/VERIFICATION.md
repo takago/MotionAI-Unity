@@ -30,7 +30,7 @@ Known limits: no compiled/tested Unity binary in this distribution, no Playables
 - Enable Autonomous with a short policy; verify behavior_motion/ACK, playing_id and revision. Interrupt manually; ensure old revision is not played. Test Recovery from a seated position; verify posture checkpoints on Engine.
 - Disconnect during generation/playback; confirm no new autonomous motion and no unhandled exceptions. Test two avatars independently.
 - Generate from a short WAV file using the normal motion key. Test explicit English and Japanese inputs with a configured Engine.
-- Native platform only; WebGL, voice live/capture and Playables remain out of scope.
+- Native platform only; WebGL, video capture and Playables remain out of scope.
 
 ## 0.2.2 regression checks
 
@@ -42,3 +42,11 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 - With a self-signed certificate on a trusted test endpoint, verify ON fails; opt out explicitly and check REST/SSE. Check WSS separately; unsupported per-socket callback must report an error.
 - Re-enable verification, reconnect the pose session and confirm invalid certificates fail again. Change origin and verify the checkbox resets to ON. Restart Editor to check project preference persistence.
 - Test unreachable endpoint in Edit Mode: result appears inline, native request timeout or 35-second watchdog per endpoint, no busy-spin. Test cancel and subsequent retry.
+
+## 0.4.0 voice checks (Unity tests not yet executed)
+
+- In Play Mode select Voice, choose a microphone, test Manual (REST) with the mock or configured Engine. Confirm level, transcript, command, playback and stop. Silence/non-motion response must not generate.
+- Auto: connect with valid TLS; confirm `ready`, listening/speech, returned WAV and a generated motion. Speak again during playback and generation. Confirm FIFO cap, no concurrent generation, no old job after cancellation.
+- Test input at 16/44.1/48 kHz and stereo; microphone unavailable, permission denied, stop while connecting, stop while generating, exit Play Mode, close Studio, unplug device, change target after stop.
+- Self-signed certificate: per-socket TLS support may be absent even when REST succeeds. Verify explicit failure and switch to Manual (REST); do not change global TLS settings.
+- Local mock: `python -m pip install fastapi uvicorn python-multipart websockets` then `python Tools/mock_voice_server.py` (local only, synthetic voice/VRMA, no AI). Use `http://127.0.0.1:28003` with no token. Auto emits one artificial utterance after receiving 32 correct PCM frames. Manual works with the same mock; it returns a fixed command for any valid WAV.

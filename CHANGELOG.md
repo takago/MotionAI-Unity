@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — Microphone motion commands
+
+- Add microphone selection, input meter, automatic Engine VAD over authenticated PCM WebSocket, and manual WAV recording over REST.
+- Prepare voice commands on Engine, display transcript and motion prompt, then generate and play using the existing player; ignore non-motion speech.
+- Keep listening during generation with a bounded FIFO (3 waiting utterances); new generated motion replaces current playback. Cancel pending work on stop, target loss or window/Play Mode exit.
+- Persist microphone preferences, reuse existing TLS policy and add explicit REST alternative for runtimes lacking per-socket TLS control. No Engine changes. Unity tests pending.
+
 ## 0.3.0 — Studio redesign
 
 - Separate Motion, Files, Behavior and Connection tasks; keep a fixed playback/status footer with Stop / cancel.
