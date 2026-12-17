@@ -1,0 +1,10 @@
+{
+  "name": "MotionAI.Runtime",
+  "rootNamespace": "MotionAI",
+  "references": [],
+  "autoReferenced": true,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Newtonsoft.Json.dll"
+  ]
+}

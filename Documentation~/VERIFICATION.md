@@ -1,0 +1,37 @@
+# Verification checklist / 動作確認
+
+Unity 6 is the target; no CLI is needed. These are test procedures, not passed-test claims.
+
+| Step | Procedure | Acceptance criteria |
+|---|---|---|
+| 1 | Install from disk | Unity Console has no compiler/import errors. |
+| 2 | Run EditMode Test Runner | All MotionAI.Tests tests pass. |
+| 3 | Use a real Humanoid or generated test avatar; capture genuine T-pose | Calibration succeeds; correct rig and hip height. |
+| 4 | Open test-wave.vrma; play, loop, stop | Right arm moves, opposite arm remains mostly still, no inverted axes or cumulative drift. |
+| 5 | Use local mock; check health, generate, recognize | 2-second motion; dummy recognition; no credentials persisted. |
+| 6 | Enable SSE, then progressive | Completed motion available; no frame rewind in normal stream, hold during delay; stop cancels. |
+| 7 | Switch between two differently posed motions; weight 0, .5, 1 | Smooth short transitions; no persistent override after Stop. |
+| 8 | Assign walking Animator; select UpperBody | Lower-body motion remains active. Verify additive separately. |
+| 9 | Real VRM 1.0 imported with UniVRM | Rotation direction, expression/spring bones and update ordering visually checked. |
+| 10 | Live VRM-Motion-Engine server | Authenticated health, real generation, SSE, recognition, pose constraints; test English prompt first. |
+| 11 | Continuous generation on two characters | Independent state; prefetch bounded; cancellations and failures visible; no root drift in InPlace. |
+| 12 | InPlace / RootMotion / ExternalControl | XZ movement follows selected mode; no duplicated Animator root motion. |
+| 13 | Editor .anim export and clip-to-VRMA | Confirm on target avatar; compare sampled rotations. Generic transform clip is not a muscle clip. |
+| 14 | Sitting, getting up, falling, walking turns | Record visual defects and foot slide; no physical correctness guarantee. |
+
+Collect Unity version, OS, UniVRM version, API server revision (if known), Console error text, test result and relevant short screen recording. Do not include API keys. For a first report, steps 1–5 are sufficient.
+
+Known limits: no compiled/tested Unity binary in this distribution, no Playables runtime integration, IK, portable Humanoid muscle-curve exporter, embedded edit-mode viewport, facial expressions/gaze, or legacy VRMA recognition WebSocket. Long duration/large data performance is not characterized. Direct FK overlay is intentionally used for the initial validation; do not assume all humanoid rigs or Animator settings work.
+
+## Engine integration
+
+- Connect shared pose with recognition OFF; inspect Engine for fresh pose_ready; generate with fromCurrentPose. Confirm session_id is accepted; for automatic current-pose conditioning confirm stale-session HTTP 409 retries once with explicit local pose. Verify old ACKs are not considered fresh.
+- Reconnect with recognition ON, play a wave, confirm caption in ja (requires Motion LLM). Move avatar with RootMotion, verify normalized positions and no double translation.
+- Enable Autonomous with a short policy; verify behavior_motion/ACK, playing_id and revision. Interrupt manually; ensure old revision is not played. Test Recovery from a seated position; verify posture checkpoints on Engine.
+- Disconnect during generation/playback; confirm no new autonomous motion and no unhandled exceptions. Test two avatars independently.
+- Generate from a short WAV file using the normal motion key. Test explicit English and Japanese inputs with a configured Engine.
+- Native platform only; WebGL, voice live/capture and Playables remain out of scope.
+
+## 0.2.2 regression checks
+
+Use corrected mock SSE, enable progressive mode and verify no restart between chunks. Verify that invalid chunks after playback starts stop without restarting from frame zero. Interrupt an initial fade with another motion; verify weight does not jump. Try a clip shorter than crossfade duration and confirm completion only after fade. Confirm tilted character roots cannot accumulate vertical displacement from horizontal locomotion.

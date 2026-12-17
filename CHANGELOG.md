@@ -1,0 +1,34 @@
+# Changelog
+
+## 0.2.2 — FusionVRM 0.43.0 source review
+
+- Match ARDY split SSE `hips` / `tracks` data and absolute key times; validate metadata, frame order, skeleton consistency and final frame count before progressive completion.
+- Reject malformed chunks transactionally; do not rewind on a mid-playback failure. Update the mock and add Unity EditMode regression tests.
+- Preserve current blend weight on interrupted transitions, use smoothstep stop fade, wait for final crossfade before completion, and handle late queue exhaustion.
+- Align missing torso/toe position synthesis with FusionVRM and flatten world-space root deltas.
+- FusionVRM source tests passed (11); Unity C# compilation/playback and live Engine remain unverified.
+
+## 0.2.1 — Engine 0.14.6 source review
+
+- Review against supplied Engine commit `8d26aba9f41916e88ff44ab58cb65827a91fe23f`.
+- Check ACK sender timestamp/sequence, negotiate prefetch, ignore old behavior status, require reconnect after avatar/calibration changes.
+- Send 22-body explicit constraints, omit initial horizontal displacement, include available optional bones in live frames.
+- Retry one stale-session HTTP 409 for automatic current-pose generation; parse Engine error envelopes; add waypoints forwarding and voice target pose.
+- Engine pose/behavior tests: 50 passed; Unity client execution remains unverified.
+
+## 0.2.0 — Engine integration technical preview
+
+- Rename upstream references to VRM-Motion-Engine.
+- Add language, output_language, session_id, public defaults/models, voice file REST.
+- Add native shared pose WebSocket, optional live captions, experimental behavior-v1 and playing_id prefetch support.
+- Preserve explicit 20-bone conditioning and VRMA workflows; exclude live session from cache.
+- Add Studio controls and contract tests; Unity/real Engine verification pending.
+
+
+## 0.1.0 — technical preview
+- REST/SSE generation and file recognition client with cancellation.
+- Partial VRMA 1.0 body motion codec, T-pose calibration and FK retargeting.
+- Runtime overlay playback, queue/loop/continuous generation, masks, crossfade, additive blending and translation modes.
+- Experimental progressive single-motion playback and pose conditioning.
+- Motion Studio, target-specific transform clip export, experimental clip sampling and synthetic sample.
+- EditMode tests and local mock server. Unity compilation and real model/server verification pending.

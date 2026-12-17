@@ -1,0 +1,74 @@
+# MotionAI-Unity 0.2.2
+
+An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
+
+**Status:** Source implementation, synthetic test fixture and mock server are provided. Unity compilation, Editor/Play Mode tests, live GPU server interoperability, and visual quality are not verified in the authoring environment. Do not treat this as a production-ready release.
+
+## Install
+
+1. Create/open a Unity 6 LTS 3D project. Extract the ZIP outside the project's `Assets` directory. Keep the extracted package directory in place.
+2. Window > Package Management > Package Manager > `+` > Install package from disk (wording may vary). Select `MotionAI-Unity/package.json`. Newtonsoft JSON is the sole declared dependency.
+3. For an imported model, select its **Humanoid Animator** GameObject. For a VRM 1.0 model, install UniVRM separately and import the model. For a model-free test, try GameObject > MotionAI > Create test humanoid (experimental procedural AvatarBuilder fixture; use a real Humanoid if Unity rejects it).
+4. Window > MotionAI > Motion Studio. Add/select MotionPlayer on selected Animator. In Edit Mode, place the model in a genuine T-pose, facing Unity +Z, with root at feet, and capture the T-pose. Save the scene. Imported A-poses are not interchangeable with T-poses. Avoid optimized hierarchies that hide required transforms.
+5. Enter Play Mode. Open `Samples~/QuickStart/test-wave.vrma` from the extracted package, or import Quick Start from Package Manager Samples. Click Play loaded VRMA. This requires no API or GPU.
+6. Enter server base URL (e.g. `http://127.0.0.1:28003` or an HTTPS URL), and Bearer token in the Studio. Check connection; Generate and play with an English prompt. The server can be on a separate computer. Remote HTTP is disabled by default; allow trusted LAN HTTP explicitly only if you understand that it sends the token in plaintext. HTTPS uses Unity's normal certificate validation. Do not use public application builds with an embedded privileged key.
+
+For a deterministic server mock: run `python3 Tools/mock_server.py --port 28003` from the package directory (Python standard library only; stop any existing service on that port or choose another port). It returns a synthetic two-second animation, SSE and a dummy description, not AI inference. The mock listens on localhost only.
+
+## Runtime C#
+
+Attach `HumanoidRig` and `MotionPlayer` to the Animator GameObject. Capture the rig once in T-pose in Edit Mode. Call SDK methods from Unity's main thread. Generation tasks finish when generation has completed, not after playback. Handle cancellation and exceptions; call Stop before unloading or when interrupting. Each player has its own queue and cancellation state.
+
+```csharp
+using MotionAI;
+using UnityEngine;
+
+public class Example : MonoBehaviour
+{
+    public MotionPlayer player;
+    async void Start()
+    {
+        try
+        {
+            // SetApiKey is optional if MOTION_API_KEY is in the environment.
+            // player.SetApiKey(runtimeCredential);
+            await player.GenerateAndPlayAsync("Wave your right hand", 4, 4);
+        }
+        catch (System.OperationCanceledException) { }
+        catch (System.Exception e) { Debug.LogException(e); }
+    }
+}
+```
+
+`PlayVrma(bytes, repeat: true)` plays a completed file repeatedly. `GenerateQueueAsync(requests)` generates sequential instructions with a two-item prefetch queue. `StartContinuousAsync(prompt, duration, steps)` produces successive files until Stop (observe/await the returned task). `ReturnToIdleAsync()` asks for a relaxed standing motion conditioned on the currently sampled pose. `DescribeLastAsync()` posts the most recently **generated or loaded** completed VRMA (which may be ahead of the active clip during prefetch). `DescribeCurrentPoseAsync()` sends a one-second static canonical VRMA. `GenerationRequest` supports explicit initial/target poses, seeded generation, segments, continuous and low_latency options. Engine 0.12+ can translate multilingual prompts server-side when its Motion LLM is configured. No translation LLM is included in this package.
+
+## Architecture and design decisions
+
+- Independent GLB/VRMA codec, SSE parser, API client, normalized pose representation, rig calibration, playback queue and editor UI. UniVRM is optional for importing VRM models, not a hard dependency. The player applies humanoid bone transforms, not VRM expression/look-at animation.
+- `HumanoidRig` uses calibrated rest local/global rotations to translate VRMA rotations through normalized T-pose coordinates. VRMA 1.0 uses reverse-X handedness conversion (matching UniVRM 1.0). Translation is scaled by hip height. Source non-unit scale, matrix nodes, sparse accessors, CUBICSPLINE, expressions and gaze are unsupported. Export uses canonical 20-bone body skeleton; finger channels are not exported.
+- Runtime uses a **LateUpdate transform overlay**, not an AnimationScriptPlayable graph. It restores prior unmodified base pose in Update and overlays on the newly evaluated Animator in LateUpdate. Use Animator Normal update mode; avoid other scripts writing the same bones after the player. Unity Animator/UniVRM ordering, spring bone updates, different avatar proportions and optional bones need real validation. Existing Animator Controller is not replaced. The overlay requires exposed transforms. This approach is deliberately limited until Playables integration has been validated.
+- Crossfade: SLERP between layer poses (default 0.3 s); separate blend weight; body masks; additive rotation relative to captured rest pose (not an authored additive animation reference). Stop fades back to the base pose. HoldLastPose defaults true. Queue prefetch can pause at the end if inference is slower than playback. No guaranteed seamless motion or physically correct transitions.
+- In Place removes horizontal hips displacement; Root Motion applies horizontal delta to character root; External Control publishes world-space delta for a game controller. Vertical hip offset is retained. Root rotation, collision/nav integration, foot IK and contact locking are not implemented; disable competing Animator root motion when using SDK Root Motion. Uniform-scale character roots are recommended.
+- SSE completed-file playback is the safe default. With `useSse` and `progressivePlayback`, provisional joint-track chunks are played as they arrive. If input is late, the cursor holds the last available frame; final VRMA is stored but is not substituted into an already-playing stream (postprocessing may change it). Unsupported chunk format falls back to final VRMA only before progressive playback starts; malformed or incomplete chunks after playback starts abort without rewinding. Continuous generation currently prefetches completed VRMAs; progressive chunk playback is for single non-loop generation. The split `hips`/`tracks` schema is aligned with supplied FusionVRM 0.43.0 source; live Engine/Unity integration is unverified.
+- Editor Studio can generate, open, save, recognize, play/loop, generate continuously and export .anim. Preview is in Play Mode (no embedded edit-mode viewport). `.anim` export is target-specific **Transform curves**, not portable Mecanim muscle curves; clip-to-VRMA uses a temporary clone and Playables sampling, experimental. Try on a simple avatar first; do not convert arbitrary objects with edit-mode side effects.
+- Optional seeded disk cache (128 MiB soft limit). No credentials serialized; do not share a cache directory among untrusted users. Byte arrays and queued motion data are in memory. Cache is disabled by default. Avoid repeated unlimited generation on a shared GPU without permission.
+
+## Tests and limits
+
+See [Verification checklist](Documentation~/VERIFICATION.md). To enable package EditMode tests, add `"testables": ["jp.takago.motionai"]` to the Unity project's `Packages/manifest.json` (merge with existing entries), install Unity Test Framework if necessary, then Window > General > Test Runner > EditMode. Test files include codec round trip, SSE fragmented UTF-8, quaternion blending, masks, condition payload and input validation. They have not been run under Unity here. The mock and GLB fixture are independently checked with Python.
+
+## Upstream references
+
+- [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine), [text-to-vrma](https://github.com/takago/text-to-vrma)
+- [VRMA specification](https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_vrm_animation-1.0) and its pose data compatibility note
+- [UniVRM](https://github.com/vrm-c/UniVRM), [Unity HumanPoseHandler](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/HumanPoseHandler.html)
+
+No upstream AI models, character assets or third-party source code are redistributed. Unity's Newtonsoft JSON dependency and any separately installed UniVRM/model have their own licenses. Confirm institutional ownership/publication requirements before publishing. The initial license holder attribution is provisional.
+
+## Engine integration (0.2.1 technical preview)
+
+Reviewed against VRM-Motion-Engine 0.14.6 source, commit 8d26aba9f41916e88ff44ab58cb65827a91fe23f. Adds optional language/output_language, authenticated defaults/models, voice-file generation, and a native shared-pose WebSocket component. In Play Mode, configure the ordinary motion token, then connect shared pose from Studio. Recognition is opt-in before connecting. Reconnect when changing model, connection or recognition settings. Default frame rate is 20 Hz; frames contain the 22 required named bones plus available optional finger/eye/jaw bones, normalized positions and rest-relative rotations. Positions use the connection's root origin and orientation; optional missing joints are approximated. Coordinate/rig quality is unverified. A fresh acknowledged session can condition single-shot generation; otherwise use an explicit pose. Prefetch uses the preceding clip endpoint. For automatic current-pose conditioning only, a stale-session HTTP 409 triggers one retry with an explicit local pose. Explicit conditions send all 22 body bones and omit horizontal offset by default; target poses preserve horizontal offset. No live-session cache.
+
+With recognition enabled and `behavior-v1` advertised, select Recovery or Autonomous and apply a policy. Manual playback/stop disables behavior. The client reports busy, current motion ID, revision and completion ACK. The Engine handles planning, checkpoints and prefetch; the Unity client does not guarantee seamless behavior or physical correctness. Disconnect/reconnect explicitly on errors; no automatic reconnection. Native WebSockets only (not WebGL). Audio-file generation is supported through REST; live microphone, video capture and Engine admin UI are not implemented. Engine-side Motion LLM is required for translation/autonomous behavior. No administrator key is needed.
+
+See [pose protocol](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/pose-stream-v1.md), [behavior protocol](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/behavior-v1.md) and [REST API](https://github.com/takago/VRM-Motion-Engine/blob/main/docs/api.md). Unity compilation, real Engine requests, WebSocket interoperation and visual retargeting remain unverified.

@@ -1,0 +1,14 @@
+{
+  "name": "MotionAI.Editor",
+  "rootNamespace": "MotionAI.Editor",
+  "references": [
+    "MotionAI.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Newtonsoft.Json.dll"
+  ]
+}
