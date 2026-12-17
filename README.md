@@ -1,4 +1,4 @@
-# MotionAI-Unity 0.4.2
+# MotionAI-Unity 0.4.3
 
 An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
 
@@ -86,7 +86,7 @@ In 0.2.5, connection and model-list results appear immediately below the check b
 
 TLS verification is enabled by default and the Studio setting is saved per project. Changing the server origin resets verification to enabled. The opt-out affects only this client’s HTTPS requests (including SSE) and WSS connections. Starting in 0.4.2, opted-out WSS uses a dedicated SslStream with a local callback, a validated HTTP upgrade and the managed WebSocket framing API. Verified WSS still uses ClientWebSocket. If Unity still rejects the certificate, use a trusted CA; this workaround is not yet verified in Unity. Reconnect existing pose sessions after changing settings. Runtime code can set `MotionPlayer.verifyTlsCertificate` or `MotionApiClient.VerifyTlsCertificate`. Never disable verification in a public build. Check connection uses a 30-second request deadline and an Editor watchdog (35 seconds per endpoint).
 
-## Studio 0.4.2
+## Studio 0.4.3
 
 - **Motion:** character setup, Play Mode, sample prompts, duration, Generate and play, continuous generation. Advanced generation and playback settings are collapsible.
 - **Files:** bundled or local VRMA, latest generated motion, play/loop/save, recognition, text/audio generation without playback, experimental AnimationClip conversion. The last selected motion is temporarily kept in the project's Temp directory for Editor-session domain reloads; use Save VRMA for durable storage.
@@ -114,3 +114,7 @@ Studio exposes one project-wide “Generate from current pose” checkbox beside
 ### Remembered target and WebSocket diagnostics (0.4.2)
 
 Select the playback target in Edit Mode and save the scene (Ctrl+S). Studio restores the same saved scene component across Play Mode changes and Editor restarts. Unsaved objects have a session-only fallback. If the scene is not loaded, open it or choose another target. Play Mode-only selections do not overwrite the saved Edit Mode target. In Connection, use Check voice WebSocket and Check pose WebSocket to verify `ready` independently of microphone or character. The checks do not generate motions. TLS OFF is development only; install a valid certificate for production.
+
+### Microphone and transport diagnostics (0.4.3)
+
+In Play Mode, Motion → Voice → Test microphone (local only) checks the device without sending audio, saving a recording, or requiring an Engine connection or a character. Inspect the capture duration, peak level and device; try an explicitly named microphone if the default is silent. Stop the local test before Auto (VAD). Capture remains on Unity's main thread; a dedicated async worker sends ordered 32 ms PCM frames. Inspect sent and waiting counts. The bounded 128-frame queue fails explicitly on sustained backpressure; a send deadline is 3 seconds. Unity runtime verification is pending.

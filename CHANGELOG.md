@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3 — Decouple microphone capture and voice transport
+
+- Capture on the Unity thread; serialize network writes on an independent async worker with bounded FIFO and send timeout. Discard microphone startup samples before regular polling; improve peak visibility and capture/queue diagnostics.
+- Add a local-only microphone test without Engine or avatar; never persist or send its audio. No Engine, TLS or AEC changes. Unity tests pending.
+
 ## 0.4.2 — WebSocket TLS workaround and remembered target
 
 - Explicit development-only WSS opt-out now uses a socket-local SslStream and validated HTTP upgrade, then the .NET WebSocket framing API. Verified TLS still uses ClientWebSocket. No global policy changes, no native dependency and no Engine changes. Actual Unity TLS behavior remains to be tested.

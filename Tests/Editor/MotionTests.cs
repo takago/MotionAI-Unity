@@ -23,6 +23,25 @@ namespace MotionAI.Tests
         [Test] public void WebSocketUpgradeRejectsRedirect(){Assert.Throws<System.IO.IOException>(()=>ValidateUpgrade(UpgradeHeaders.Replace("101 Switching Protocols","302 Found")));}
         [Test] public void WebSocketUpgradeRejectsUnexpectedExtension(){Assert.Throws<System.IO.IOException>(()=>ValidateUpgrade(UpgradeHeaders.Replace("\r\n\r\n","\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n")));}
         [Test] public void VoiceSocketAndNormalization(){var api=new MotionApiClient("https://example.org:38003/prefix/v1/motions/voice/live","");Assert.AreEqual("wss://example.org:38003/prefix/v1/motions/voice/live",api.VoiceSocketUri().AbsoluteUri);Assert.Throws<InvalidOperationException>(()=>new MotionApiClient("http://example.org","").VoiceSocketUri());}
+        // The buffer is internal to the transport; exercise it without Unity microphone hardware.
+        [Test] public async System.Threading.Tasks.Task VoiceFrameBufferPreservesOrderAndBoundsBackpressure()
+        {
+            var type=typeof(VoiceInput).Assembly.GetType("MotionAI.VoiceFrameBuffer",true);
+            const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            var enqueue=type.GetMethod("Enqueue",flags);var take=type.GetMethod("TakeAsync",flags);var count=type.GetProperty("Count",flags);
+            using(var queue=(IDisposable)Activator.CreateInstance(type,true)){
+                for(int i=0;i<128;i++){var frame=new byte[1024];frame[0]=(byte)i;enqueue.Invoke(queue,new object[]{frame});}
+                Assert.AreEqual(128,count.GetValue(queue));
+                var full=Assert.Throws<System.Reflection.TargetInvocationException>(()=>enqueue.Invoke(queue,new object[]{new byte[1024]}));
+                Assert.IsInstanceOf<System.IO.IOException>(full.InnerException);
+                for(int i=0;i<128;i++){var frame=await (System.Threading.Tasks.Task<byte[]>)take.Invoke(queue,new object[]{System.Threading.CancellationToken.None});Assert.AreEqual(i,frame[0]);}
+                Assert.AreEqual(0,count.GetValue(queue));
+                using(var c=new System.Threading.CancellationTokenSource()){
+                    var wait=(System.Threading.Tasks.Task<byte[]>)take.Invoke(queue,new object[]{c.Token});c.Cancel();
+                    try{await wait;Assert.Fail("Empty queue wait did not cancel");}catch(OperationCanceledException){}
+                }
+            }
+        }
         [TestCase(16000)][TestCase(44100)][TestCase(48000)] public void VoicePcmResamplesAcrossBlocks(int rate){var encoder=new VoicePcmEncoder(rate,2);var frames=new List<byte[]>();var samples=new float[rate*2];for(int i=0;i<samples.Length;i++)samples[i]=.5f;int cut=222;var a=new float[cut];var b=new float[samples.Length-cut];Array.Copy(samples,a,cut);Array.Copy(samples,cut,b,0,b.Length);encoder.Feed(a,frames.Add);encoder.Feed(b,frames.Add);Assert.AreEqual(31,frames.Count);foreach(var f in frames){Assert.AreEqual(1024,f.Length);Assert.AreEqual(0,f[0]);Assert.AreEqual(64,f[1]);}}
         [Test] public void VoicePcmSignedLittleEndian(){var e=new VoicePcmEncoder(16000,1);var frames=new List<byte[]>();var a=new float[512];a[0]=-1;a[1]=1;e.Feed(a,frames.Add);Assert.AreEqual(1,frames.Count);CollectionAssert.AreEqual(new byte[]{0,128,255,127},new ArraySegment<byte>(frames[0],0,4));}
         [Test] public void VoiceWavHeader(){var b=VoicePcmEncoder.Wav(new byte[1024]);Assert.AreEqual(1068,b.Length);Assert.AreEqual("RIFF",Encoding.ASCII.GetString(b,0,4));Assert.AreEqual("WAVE",Encoding.ASCII.GetString(b,8,4));Assert.AreEqual(16000,BitConverter.ToInt32(b,24));Assert.AreEqual(1024,BitConverter.ToInt32(b,40));}

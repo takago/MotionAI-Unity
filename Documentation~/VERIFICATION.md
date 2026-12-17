@@ -63,3 +63,9 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 - Use Connection tab: check voice and pose WebSockets with trusted TLS ON; expect ready. Self-signed/untrusted development server: TLS ON must reject; explicitly turn OFF and repeat; expect ready using SslStream. Check HTTPS remains unchanged. Switch origin and ensure TLS resets ON.
 - Test cancel/timeout, wrong key, upgrade rejection, auto voice and actual pose/autonomous motion on the same endpoint. No global TLS callback should be changed. No microphone or avatar is required for ready diagnostics.
 - RFC upgrade validator unit tests are included but not executed in this environment. Unity compilation, TLS interoperability, scene persistence and playback require real Editor testing.
+
+## 0.4.3 (Unity verification pending)
+
+- In Play Mode, choose a named mic and run local-only test without server access; check increasing capture duration and nonzero peak while speaking; stop/restart and verify cleanup. Repeat for default device, silent input, pause, unplug and Play Mode exit.
+- Auto VAD: check capture duration, sent frames (~31.25/s at steady state), low backlog, speech/listening and playback. Test slow server and disconnect: queue stays bounded and timeout/error appears instead of freezing the input meter. Check that manual REST still works.
+- Added bounded FIFO order, capacity and cancellation NUnit test; not run in this environment.
