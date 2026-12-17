@@ -11,7 +11,7 @@ namespace MotionAI.Editor
 {
     public sealed class MotionStudio:EditorWindow
     {
-        [SerializeField] MotionPlayer player;[SerializeField] AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose;byte[] vrma;CancellationTokenSource cancel;bool japanese,rememberKey,verifyTls=true;[NonSerialized] string key="";
+        [SerializeField] MotionPlayer player;[SerializeField] AnimationClip clip;string inputLanguage="auto",outputLanguage="ja",policy="";bool liveRecognition;BehaviorMode behaviorMode;string url="http://127.0.0.1:28003",prompt="Wave your right hand and then lower it",status="Ready",description="";float duration=4;int steps=4;bool sse,progressive,lan,fromPose=true;byte[] vrma;CancellationTokenSource cancel;bool japanese,rememberKey,verifyTls=true;[NonSerialized] string key="";
         enum ConnectionState { Idle, Connecting, Success, Warning, Failure, Cancelled }
         ConnectionState connectionState;
         bool healthVerified;
@@ -28,7 +28,7 @@ namespace MotionAI.Editor
         Vector2[] pageScroll=new Vector2[4];
         double connectionDeadline;
         Vector2 connectionScroll;
-        bool voiceTab,voiceManual,voiceFromPose=true,voiceActive,voiceRecording,voiceFinish;
+        bool voiceTab,voiceManual,voiceActive,voiceRecording,voiceFinish;
         float voiceThreshold=.5f,voiceLevel;
         string voiceDevice="",voiceState="",voiceJob="",voiceTranscript="",voicePrompt="",voiceError="";
         const string DefaultUrl="http://127.0.0.1:28003";
@@ -38,19 +38,19 @@ namespace MotionAI.Editor
             url=EditorPrefs.GetString(Pref("url"),DefaultUrl);prompt=EditorPrefs.GetString(Pref("prompt"),"Wave your right hand and then lower it");
             inputLanguage=EditorPrefs.GetString(Pref("inputLanguage"),"auto");outputLanguage=EditorPrefs.GetString(Pref("outputLanguage"),"ja");policy=EditorPrefs.GetString(Pref("policy"),"");
             duration=Mathf.Clamp(EditorPrefs.GetFloat(Pref("duration"),4),.2f,60);steps=Mathf.Clamp(EditorPrefs.GetInt(Pref("steps"),4),1,10);
-            sse=EditorPrefs.GetBool(Pref("sse"),false);progressive=EditorPrefs.GetBool(Pref("progressive"),false);lan=EditorPrefs.GetBool(Pref("lan"),false);fromPose=EditorPrefs.GetBool(Pref("fromPose"),false);japanese=EditorPrefs.GetBool(Pref("japanese"),Application.systemLanguage==SystemLanguage.Japanese);liveRecognition=EditorPrefs.GetBool(Pref("liveRecognition"),false);
+            sse=EditorPrefs.GetBool(Pref("sse"),false);progressive=EditorPrefs.GetBool(Pref("progressive"),false);lan=EditorPrefs.GetBool(Pref("lan"),false);fromPose=EditorPrefs.GetBool(Pref("conditionMotionPose"),true);japanese=EditorPrefs.GetBool(Pref("japanese"),Application.systemLanguage==SystemLanguage.Japanese);liveRecognition=EditorPrefs.GetBool(Pref("liveRecognition"),false);
             behaviorMode=(BehaviorMode)EditorPrefs.GetInt(Pref("behaviorMode"),0);if(!Enum.IsDefined(typeof(BehaviorMode),behaviorMode))behaviorMode=BehaviorMode.Off;
             rememberKey=EditorPrefs.GetBool(Pref("rememberKey"),false);verifyTls=EditorPrefs.GetBool(Pref("verifyTls"),true);
-            voiceTab=EditorPrefs.GetBool(Pref("voiceTab"),false);voiceManual=EditorPrefs.GetBool(Pref("voiceManual"),false);voiceFromPose=EditorPrefs.GetBool(Pref("voiceFromPose"),true);
+            voiceTab=EditorPrefs.GetBool(Pref("voiceTab"),false);voiceManual=EditorPrefs.GetBool(Pref("voiceManual"),false);
             voiceDevice=EditorPrefs.GetString(Pref("voiceDevice"),"");voiceThreshold=Mathf.Clamp(EditorPrefs.GetFloat(Pref("voiceThreshold"),.5f),.1f,.95f);
             key=SessionState.GetString(Pref("sessionKey"),rememberKey?EditorPrefs.GetString(Pref("key"),""):"");
         }
         void SaveSettings()
         {
             EditorPrefs.SetString(Pref("url"),url);EditorPrefs.SetString(Pref("prompt"),prompt);EditorPrefs.SetString(Pref("inputLanguage"),inputLanguage);EditorPrefs.SetString(Pref("outputLanguage"),outputLanguage);EditorPrefs.SetString(Pref("policy"),policy);
-            EditorPrefs.SetFloat(Pref("duration"),duration);EditorPrefs.SetInt(Pref("steps"),steps);EditorPrefs.SetBool(Pref("sse"),sse);EditorPrefs.SetBool(Pref("progressive"),progressive);EditorPrefs.SetBool(Pref("lan"),lan);EditorPrefs.SetBool(Pref("fromPose"),fromPose);EditorPrefs.SetBool(Pref("japanese"),japanese);EditorPrefs.SetBool(Pref("liveRecognition"),liveRecognition);EditorPrefs.SetInt(Pref("behaviorMode"),(int)behaviorMode);
+            EditorPrefs.SetFloat(Pref("duration"),duration);EditorPrefs.SetInt(Pref("steps"),steps);EditorPrefs.SetBool(Pref("sse"),sse);EditorPrefs.SetBool(Pref("progressive"),progressive);EditorPrefs.SetBool(Pref("lan"),lan);EditorPrefs.SetBool(Pref("conditionMotionPose"),fromPose);EditorPrefs.SetBool(Pref("japanese"),japanese);EditorPrefs.SetBool(Pref("liveRecognition"),liveRecognition);EditorPrefs.SetInt(Pref("behaviorMode"),(int)behaviorMode);
             EditorPrefs.SetBool(Pref("verifyTls"),verifyTls);EditorPrefs.SetBool(Pref("rememberKey"),rememberKey);SessionState.SetString(Pref("sessionKey"),key??"");
-            EditorPrefs.SetBool(Pref("voiceTab"),voiceTab);EditorPrefs.SetBool(Pref("voiceManual"),voiceManual);EditorPrefs.SetBool(Pref("voiceFromPose"),voiceFromPose);EditorPrefs.SetString(Pref("voiceDevice"),voiceDevice);EditorPrefs.SetFloat(Pref("voiceThreshold"),voiceThreshold);
+            EditorPrefs.SetBool(Pref("voiceTab"),voiceTab);EditorPrefs.SetBool(Pref("voiceManual"),voiceManual);EditorPrefs.SetString(Pref("voiceDevice"),voiceDevice);EditorPrefs.SetFloat(Pref("voiceThreshold"),voiceThreshold);
             if(rememberKey&&!string.IsNullOrEmpty(key))EditorPrefs.SetString(Pref("key"),key);else EditorPrefs.DeleteKey(Pref("key"));
         }
         [MenuItem("Window/MotionAI/Motion Studio")]
@@ -111,7 +111,7 @@ namespace MotionAI.Editor
         string T(string en,string ja)=>japanese?ja:en;
         MotionApiClient Client()=>new MotionApiClient(url,string.IsNullOrEmpty(key)?Environment.GetEnvironmentVariable("MOTION_API_KEY"):key){AllowInsecureRemoteHttp=lan,VerifyTlsCertificate=verifyTls};
         GenerationRequest Request()=>new GenerationRequest{Input=prompt,Duration=duration,Steps=steps,Language=inputLanguage,OutputLanguage=outputLanguage};
-        void Configure(){player.baseUrl=MotionApiClient.NormalizeBaseUrl(url);player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.verifyTlsCertificate=verifyTls;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;}
+        void Configure(){player.baseUrl=MotionApiClient.NormalizeBaseUrl(url);player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.verifyTlsCertificate=verifyTls;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;player.conditionNextPose=fromPose;}
         void SetResult(string message,bool error=false){status=message;operationError=error;operationName="";Repaint();}
         async void Run(string name,Func<CancellationToken,Task> work,string success,bool continuous=false)
         {
@@ -275,7 +275,7 @@ namespace MotionAI.Editor
             {
                 GUILayout.Label("MotionAI Studio",EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("0.4.0",EditorStyles.miniLabel);
+                GUILayout.Label("0.4.1",EditorStyles.miniLabel);
                 if(GUILayout.Button(japanese?"EN":"日本語",EditorStyles.miniButton,GUILayout.Width(55))){japanese=!japanese;SaveSettings();}
             }
             var names=new[]{T("Motion","モーション"),T("Files","ファイル"),T("Behavior","自律動作"),T("Connection","接続")};
@@ -396,6 +396,7 @@ namespace MotionAI.Editor
                     }
                     EditorGUILayout.LabelField(T("Duration (seconds)","動作時間（秒）"),EditorStyles.miniLabel);
                     duration=Mathf.Clamp(EditorGUILayout.FloatField(duration),.2f,60);
+                    DrawPoseCondition();
                 }
                 string block=PlaybackBlockReason();
                 string reason=block??(string.IsNullOrWhiteSpace(prompt)?T("Enter a motion prompt.","モーション指示を入力してください．"):null);
@@ -430,6 +431,7 @@ namespace MotionAI.Editor
             using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
                 Notice(T("Speak a motion command, e.g. ‘Wave your right hand’. Audio is sent to your Engine server.","『右手を振って』などと話してください．音声は設定したEngineサーバに送信されます．"));
+                EditorGUILayout.LabelField(T("No built-in echo cancellation. Use headphones or an OS-processed microphone.","SDKのエコーキャンセラーは未実装です．ヘッドホンやOS側で処理されたマイクを使用してください．"),EditorStyles.wordWrappedLabel);
                 var reason=PlaybackBlockReason();
                 using(new EditorGUI.DisabledScope(cancel!=null))
                 {
@@ -441,7 +443,7 @@ namespace MotionAI.Editor
                     if(voiceManual)Notice(T("Record once, then click Finish and play. Uses HTTPS REST only (no WebSocket). Maximum 30 seconds.","録音後に『録音終了・生成』を押します．WebSocketを使わずHTTPS RESTで処理します．最大30秒です．"));
                     else Notice(T("Engine detects utterance endings automatically. Keep speaking; new generated motions replace playback. Up to 3 queued commands.","発話終了をEngineが自動検出します．次々に話すと，新しい生成モーションに切り替わります．待機は最大3件です．"));
                     if(!voiceManual)voiceThreshold=EditorGUILayout.Slider(T("VAD threshold","発話検出閾値"),voiceThreshold,.1f,.95f);
-                    voiceFromPose=EditorGUILayout.ToggleLeft(T("Generate from current pose","現在の姿勢から生成する"),voiceFromPose);
+                    DrawPoseCondition();
                     if(devices.Length==0)Notice(T("No microphone found. Check OS input settings and permissions.","マイクが見つかりません．OSの音声入力・権限を確認してください．"),MessageType.Warning);
                     if(!voiceActive&&reason==null&&(devices.Length==0||(!string.IsNullOrEmpty(voiceDevice)&&Array.IndexOf(devices,voiceDevice)<0)))reason=T("Select an available microphone.","利用可能なマイクを選択してください．");
                 }
@@ -484,7 +486,7 @@ namespace MotionAI.Editor
                         voiceJob=T("Generating motion…","モーション生成中…");Repaint();
                         // The prepare endpoint returns an English prompt, even for Japanese speech.
                         var request=new GenerationRequest{Input=plan.Prompt,Duration=Mathf.Clamp(plan.Duration,.2f,60),Steps=steps,Model=target.generationModel,LowLatency=target.lowLatency,Language="en",OutputLanguage=outputLanguage};
-                        await target.GenerateAndPlayAsync(request,fromCurrentPose:voiceFromPose,ct:token);token.ThrowIfCancellationRequested();
+                        await target.GenerateAndPlayAsync(request,fromCurrentPose:fromPose,ct:token);token.ThrowIfCancellationRequested();
                         vrma=target.LastVrma;previousPlayerVrma=vrma;fileName="voice.vrma";voiceJob=T("Motion generated; playback started.","生成完了・再生を開始しました．");Repaint();
                     }
                     if(voiceManual){voiceState="mic_start";var audio=await VoiceInput.RecordAsync(voiceDevice,()=>voiceFinish||target==null||!target.isActiveAndEnabled||!Application.isPlaying,v=>voiceLevel=v,ct,()=>{voiceState="manual";voiceRecording=true;Repaint();});voiceRecording=false;voiceState="processing";voiceLevel=0;await Process(audio,ct);}
@@ -493,6 +495,11 @@ namespace MotionAI.Editor
                 catch(Exception e){voiceError=e.Message;voiceJob="";throw;}
                 finally{if(ct.IsCancellationRequested)voiceJob=T("Stopped / cancelled.","停止・中断しました．");voiceActive=false;voiceRecording=false;voiceLevel=0;voiceState="";Repaint();}
             },T("Voice operation finished.","音声操作が終了しました．"));
+        }
+        void DrawPoseCondition()
+        {
+            fromPose=EditorGUILayout.ToggleLeft(T("Generate from current pose","現在の姿勢から生成する"),fromPose);
+            EditorGUILayout.LabelField(T("Shared by text, voice and file generation. When enabled, continuous generation uses the previous motion's end pose.","テキスト・音声・ファイル生成で共通です．ONの場合，連続生成では先行モーションの終端姿勢を使います．"),EditorStyles.wordWrappedLabel);
         }
         void DrawGenerationSettings()
         {
@@ -504,8 +511,6 @@ namespace MotionAI.Editor
                 sse=EditorGUILayout.ToggleLeft(T("Use SSE streaming","SSEストリーミング"),sse);
                 using(new EditorGUI.DisabledScope(!sse))progressive=EditorGUILayout.ToggleLeft(T("Progressive playback (experimental)","逐次再生（実験的）"),progressive);
                 if(!sse)progressive=false;
-                fromPose=EditorGUILayout.ToggleLeft(T("Condition on current pose (single generation)","現在姿勢を条件にする（単発生成）"),fromPose);
-                EditorGUILayout.LabelField(T("Continuous generation uses the target's next-pose conditioning setting.","連続生成の姿勢条件は再生設定で指定します．"),EditorStyles.wordWrappedLabel);
             }
         }
         void DrawPlaybackSettings()
@@ -522,7 +527,6 @@ namespace MotionAI.Editor
                 Prop(serialized,"blend",T("Blend mode","ブレンド方式"));
                 Prop(serialized,"movement",T("Movement","移動方式"));
                 Prop(serialized,"holdLastPose",T("Hold last pose","最終姿勢を維持"));
-                using(new EditorGUI.DisabledScope(cancel!=null))Prop(serialized,"conditionNextPose",T("Condition next motion","連続生成の姿勢条件"));
                 Prop(serialized,"prebufferSeconds",T("Prebuffer (seconds)","先読みバッファ（秒）"));
             }
             serialized.ApplyModifiedProperties();
@@ -565,6 +569,8 @@ namespace MotionAI.Editor
                 {
                     prompt=EditorGUILayout.TextArea(prompt,GUILayout.MinHeight(50));
                     duration=Mathf.Clamp(EditorGUILayout.FloatField(T("Duration (seconds)","動作時間（秒）"),duration),.2f,60);
+                    DrawPoseCondition();
+                    if(fromPose&&(TargetRig==null||!TargetRig.Calibrated))Notice(T("No calibrated target: file generation will use no pose condition.","記録済みの対象がないため，ファイル生成では姿勢条件を使用しません．"),MessageType.Warning);
                     if(Button(T("Generate VRMA","VRMAを生成"),true,!string.IsNullOrWhiteSpace(prompt)))Run(T("Generating VRMA","VRMA生成"),async ct=>{var r=Request();var rig=TargetRig;if(fromPose&&rig!=null&&rig.Calibrated)r.InitialPose=rig.CapturePose();var b=sse?await Client().GenerateStreamAsync(r,j=>{streamStatus=j.Value<string>("type")??"stream";Repaint();},ct):await Client().GenerateAsync(r,ct);VrmaCodec.Read(b);vrma=b;fileName=T("Generated motion","生成モーション");},T("VRMA generated. Ready to save or play.","VRMAを生成しました．保存・再生できます．"));
                     if(Button(T("Generate from WAV audio…","WAV音声から生成…")))TryAction(()=>{var path=EditorUtility.OpenFilePanel("Audio file","","wav");if(!string.IsNullOrEmpty(path))Run(T("Generating from audio","音声から生成"),async ct=>{if(new FileInfo(path).Length>16*1024*1024)throw new IOException("Audio exceeds 16 MiB");var rig=TargetRig;Pose initial=fromPose&&rig!=null&&rig.Calibrated?rig.CapturePose():null;var b=await Client().GenerateVoiceAsync(File.ReadAllBytes(path),Path.GetFileName(path),steps,inputLanguage,outputLanguage,initialPose:initial,ct:ct);VrmaCodec.Read(b);vrma=b;fileName=Path.GetFileNameWithoutExtension(path)+".vrma";},T("Audio motion generated.","音声モーションを生成しました．"));});
                     if(Button(T("Generation settings →","生成設定を開く"))){generationDetails=true;Go(Page.Motion);}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — Unified pose conditioning
+
+- One project preference for text, microphone, file generation and Studio continuous generation; enabled by default, visible beside the generation controls. The first upgrade initializes this new preference to ON.
+- Continuous generation uses the existing preceding-clip endpoint when enabled; disabling the preference also disables Studio queue conditioning. Runtime C# API defaults remain unchanged.
+- File generation without a calibrated target warns and remains unconditioned. No microphone transport, echo cancellation or Engine changes. Unity verification pending.
+
 ## 0.4.0 — Microphone motion commands
 
 - Add microphone selection, input meter, automatic Engine VAD over authenticated PCM WebSocket, and manual WAV recording over REST.

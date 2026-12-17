@@ -50,3 +50,9 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 - Test input at 16/44.1/48 kHz and stereo; microphone unavailable, permission denied, stop while connecting, stop while generating, exit Play Mode, close Studio, unplug device, change target after stop.
 - Self-signed certificate: per-socket TLS support may be absent even when REST succeeds. Verify explicit failure and switch to Manual (REST); do not change global TLS settings.
 - Local mock: `python -m pip install fastapi uvicorn python-multipart websockets` then `python Tools/mock_voice_server.py` (local only, synthetic voice/VRMA, no AI). Use `http://127.0.0.1:28003` with no token. Auto emits one artificial utterance after receiving 32 correct PCM frames. Manual works with the same mock; it returns a fixed command for any valid WAV.
+
+## 0.4.1 shared conditioning (Unity verification pending)
+
+- Upgrade from 0.4.0; confirm the new checkbox defaults ON and is visible in text, voice and file controls. Change it in one view, switch views and restart Editor; confirm the same saved value.
+- Generate from text and microphone with the setting ON/OFF; inspect Engine requests for session_id or initial pose only when enabled. Continuous prefetch should use the previous endpoint only when enabled. File generation without calibration should warn and still work.
+- Confirm existing runtime C# call defaults are unchanged. No AEC changes.

@@ -1,4 +1,4 @@
-# MotionAI-Unity 0.4.0
+# MotionAI-Unity 0.4.1
 
 An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
 
@@ -86,7 +86,7 @@ In 0.2.5, connection and model-list results appear immediately below the check b
 
 TLS verification is enabled by default and the Studio setting is saved per project. Changing the server origin resets verification to enabled. The opt-out affects only this client’s HTTPS requests (including SSE) and WSS connections where per-socket callbacks are supported. If a runtime cannot configure the WSS callback, the pose connection fails explicitly; install a trusted CA instead. Reconnect existing pose sessions after changing settings. Runtime code can set `MotionPlayer.verifyTlsCertificate` or `MotionApiClient.VerifyTlsCertificate`. Never disable verification in a public build. Check connection uses a 30-second request deadline and an Editor watchdog (35 seconds per endpoint).
 
-## Studio 0.4.0
+## Studio 0.4.1
 
 - **Motion:** character setup, Play Mode, sample prompts, duration, Generate and play, continuous generation. Advanced generation and playback settings are collapsible.
 - **Files:** bundled or local VRMA, latest generated motion, play/loop/save, recognition, text/audio generation without playback, experimental AnimationClip conversion. The last selected motion is temporarily kept in the project's Temp directory for Editor-session domain reloads; use Save VRMA for durable storage.
@@ -106,3 +106,7 @@ TLS verification is enabled by default and the Studio setting is saved per proje
 Engine requires the existing configured voice feature (`VOICE_ENABLED=1`, ASR/LLM settings) and WSS proxy support for Auto. Unity sends mono 16 kHz signed little-endian PCM in 512-sample binary frames after `ready`, with Bearer header auth and initial `threshold` JSON. The Engine owns preroll/VAD parameters; SDK does not duplicate VAD or ASR. Microphone preferences are per project; audio is not saved to disk by this client. No speaker identification or echo cancellation; use headphones where needed. TLS verification is ON by default and disabling it can expose audio/token to interception. No Engine code changes. Native Unity 6 compilation, microphone hardware, WSS TLS interoperability and actual playback remain unverified.
 
 Runtime building blocks: `VoiceInput.ListenAsync`, `VoiceInput.RecordAsync`, `MotionApiClient.PrepareVoiceAsync`, `VoicePlan`, and `MotionPlayer.GenerateAndPlayAsync` with an optional cancellation token. Call on Unity's main thread in Play Mode and provide cancellation on component teardown. For synthetic protocol testing, see `Tools/mock_voice_server.py` and `Documentation~/VERIFICATION.md`.
+
+### Shared pose conditioning (0.4.1)
+
+Studio exposes one project-wide “Generate from current pose” checkbox beside the text, microphone and file-generation controls, enabled by default on first upgrade. It also controls continuous generation, which uses the previous clip endpoint for prefetch. File generation without a calibrated target warns and proceeds unconditioned. Existing runtime C# API defaults are unchanged. No SDK echo cancellation is implemented; the microphone device may provide its own OS-level processing.
