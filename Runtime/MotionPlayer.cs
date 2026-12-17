@@ -14,6 +14,8 @@ namespace MotionAI
     public sealed class MotionPlayer:MonoBehaviour
     {
         public string baseUrl="http://127.0.0.1:28003";
+        [Tooltip("Use the local connection fields instead of the optional shared runtime profile. Studio operations always use the Studio connection.")]
+        public bool useStandaloneConnectionOverride;
         public string generationModel="ardy",recognitionModel="mg-motionllm-m2t";
         public string inputLanguage="auto",outputLanguage="ja";
         [Tooltip("Disable only for trusted development servers; disabling TLS verification exposes credentials to interception.")]
@@ -50,10 +52,22 @@ namespace MotionAI
         CancellationTokenSource operation;
         string apiKey;
         public void SetApiKey(string key)=>apiKey=key; // deliberately not serialized
-        public MotionApiClient CreateClient()=>new MotionApiClient(baseUrl,apiKey??Environment.GetEnvironmentVariable("MOTION_API_KEY")){AllowInsecureRemoteHttp=allowTrustedLanHttp,VerifyTlsCertificate=verifyTlsCertificate};
+        // A Studio operation binds a nonserialized snapshot; it never rewrites scene fields.
+        [NonSerialized] string studioUrl,studioKey;
+        [NonSerialized] bool studioLan,studioVerify=true;
+        public bool HasStudioConnection=>studioUrl!=null;
+        public void SetStudioConnection(string url,string key,bool allowLan,bool verifyTls)
+        {studioUrl=MotionApiClient.NormalizeBaseUrl(url);studioKey=key;studioLan=allowLan;studioVerify=verifyTls;}
+        public void ClearStudioConnection(){studioUrl=studioKey=null;studioLan=false;studioVerify=true;}
+        public MotionApiClient CreateClient()
+        {
+            if(HasStudioConnection)return new MotionApiClient(studioUrl,studioKey??Environment.GetEnvironmentVariable("MOTION_API_KEY")){AllowInsecureRemoteHttp=studioLan,VerifyTlsCertificate=studioVerify};
+            var shared=useStandaloneConnectionOverride?null:MotionConnectionSettings.Load();
+            return new MotionApiClient(shared!=null?shared.baseUrl:baseUrl,apiKey??Environment.GetEnvironmentVariable("MOTION_API_KEY")){AllowInsecureRemoteHttp=shared!=null?shared.allowTrustedLanHttp:allowTrustedLanHttp,VerifyTlsCertificate=shared!=null?shared.verifyTlsCertificate:verifyTlsCertificate};
+        }
         void Awake(){Rig=GetComponent<HumanoidRig>();}
         void Check(){if(Rig==null)Rig=GetComponent<HumanoidRig>();if(!Rig.Calibrated)throw new InvalidOperationException("Capture target T-pose in HumanoidRig before playback");}
-        void OnDisable(){StopImmediate();}
+        void OnDisable(){StopImmediate();ClearStudioConnection();}
         void OnDestroy(){StopImmediate();}
         void Update(){if(Rig!=null)Rig.RestoreBaseline();}
         void SetBuffering(bool value){if(IsBuffering!=value){IsBuffering=value;BufferingChanged?.Invoke(value);}}
@@ -69,7 +83,7 @@ namespace MotionAI
         public void EnqueueVrma(byte[] bytes,string prompt="VRMA"){ManualMotionRequested?.Invoke();Check();var m=VrmaCodec.Read(bytes);if(queue.Count>=32)throw new InvalidOperationException("Playback queue is full");loop=false;queue.Enqueue(new Entry{Data=m,Prompt=prompt});if(current==null||ended){StartEntry(queue.Dequeue());}}
         GenerationRequest Options(string prompt,float duration,int steps,long? seed)=>new GenerationRequest{Input=prompt,Duration=duration,Steps=steps,Seed=seed,Model=generationModel,LowLatency=lowLatency,Language=inputLanguage,OutputLanguage=outputLanguage};
         async Task<byte[]> Generate(GenerationRequest r,CancellationTokenSource c,Action<JObject> evt=null)
-        {ThrowIfStale(c);IsGenerating=true;GenerationStarted?.Invoke(r.Input);try{string key=cacheSeeded&&r.Seed.HasValue&&!useSse&&string.IsNullOrEmpty(r.SessionId)?MotionCache.Key(baseUrl,r):null;byte[] b=key==null?null:MotionCache.Load(key);if(b==null){var api=CreateClient();b=useSse?await api.GenerateStreamAsync(r,j=>{ThrowIfStale(c);StreamEvent?.Invoke(j);evt?.Invoke(j);},c.Token):await api.GenerateAsync(r,c.Token);ThrowIfStale(c);VrmaCodec.Read(b);if(key!=null)try{MotionCache.Save(key,b);}catch(IOException){}}ThrowIfStale(c);GenerationFinished?.Invoke();return b;}finally{if(operation==c)IsGenerating=false;}}
+        {ThrowIfStale(c);IsGenerating=true;GenerationStarted?.Invoke(r.Input);try{string key=cacheSeeded&&r.Seed.HasValue&&!useSse&&string.IsNullOrEmpty(r.SessionId)?MotionCache.Key(CreateClient().BaseUrl,r):null;byte[] b=key==null?null:MotionCache.Load(key);if(b==null){var api=CreateClient();b=useSse?await api.GenerateStreamAsync(r,j=>{ThrowIfStale(c);StreamEvent?.Invoke(j);evt?.Invoke(j);},c.Token):await api.GenerateAsync(r,c.Token);ThrowIfStale(c);VrmaCodec.Read(b);if(key!=null)try{MotionCache.Save(key,b);}catch(IOException){}}ThrowIfStale(c);GenerationFinished?.Invoke();return b;}finally{if(operation==c)IsGenerating=false;}}
         // Task completes when generation is finished (not when playback ends).
         public Task GenerateAndPlayAsync(string prompt,float duration=4,int steps=4,bool repeat=false,long? seed=null,bool fromCurrentPose=false)=>GenerateAndPlayAsync(Options(prompt,duration,steps,seed),repeat,fromCurrentPose);
         public async Task GenerateAndPlayAsync(GenerationRequest request,bool repeat=false,bool fromCurrentPose=false,CancellationToken ct=default)

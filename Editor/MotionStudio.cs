@@ -31,6 +31,8 @@ namespace MotionAI.Editor
         bool voiceTab,voiceManual,voiceActive,voiceRecording,voiceFinish,voiceMonitor;
         VoiceCaptureStats voiceStats;
         float voiceThreshold=.5f,voiceLevel;
+        int voiceSampleRate;
+        byte[] localMicWav;
         string voiceDevice="",voiceState="",voiceJob="",voiceTranscript="",voicePrompt="",voiceError="";
         const string DefaultUrl="http://127.0.0.1:28003";
         string Pref(string name)=>"jp.takago.motionai.studio."+Application.dataPath+"."+name;
@@ -43,7 +45,7 @@ namespace MotionAI.Editor
             behaviorMode=(BehaviorMode)EditorPrefs.GetInt(Pref("behaviorMode"),0);if(!Enum.IsDefined(typeof(BehaviorMode),behaviorMode))behaviorMode=BehaviorMode.Off;
             rememberKey=EditorPrefs.GetBool(Pref("rememberKey"),false);verifyTls=EditorPrefs.GetBool(Pref("verifyTls"),true);
             voiceTab=EditorPrefs.GetBool(Pref("voiceTab"),false);voiceManual=EditorPrefs.GetBool(Pref("voiceManual"),false);
-            voiceDevice=EditorPrefs.GetString(Pref("voiceDevice"),"");voiceThreshold=Mathf.Clamp(EditorPrefs.GetFloat(Pref("voiceThreshold"),.5f),.1f,.95f);
+            voiceSampleRate=EditorPrefs.GetInt(Pref("voiceSampleRate"),0);voiceDevice=EditorPrefs.GetString(Pref("voiceDevice"),"");voiceThreshold=Mathf.Clamp(EditorPrefs.GetFloat(Pref("voiceThreshold"),.5f),.1f,.95f);
             key=SessionState.GetString(Pref("sessionKey"),rememberKey?EditorPrefs.GetString(Pref("key"),""):"");
         }
         void SaveSettings()
@@ -51,13 +53,13 @@ namespace MotionAI.Editor
             EditorPrefs.SetString(Pref("url"),url);EditorPrefs.SetString(Pref("prompt"),prompt);EditorPrefs.SetString(Pref("inputLanguage"),inputLanguage);EditorPrefs.SetString(Pref("outputLanguage"),outputLanguage);EditorPrefs.SetString(Pref("policy"),policy);
             EditorPrefs.SetFloat(Pref("duration"),duration);EditorPrefs.SetInt(Pref("steps"),steps);EditorPrefs.SetBool(Pref("sse"),sse);EditorPrefs.SetBool(Pref("progressive"),progressive);EditorPrefs.SetBool(Pref("lan"),lan);EditorPrefs.SetBool(Pref("conditionMotionPose"),fromPose);EditorPrefs.SetBool(Pref("japanese"),japanese);EditorPrefs.SetBool(Pref("liveRecognition"),liveRecognition);EditorPrefs.SetInt(Pref("behaviorMode"),(int)behaviorMode);
             EditorPrefs.SetBool(Pref("verifyTls"),verifyTls);EditorPrefs.SetBool(Pref("rememberKey"),rememberKey);SessionState.SetString(Pref("sessionKey"),key??"");
-            EditorPrefs.SetBool(Pref("voiceTab"),voiceTab);EditorPrefs.SetBool(Pref("voiceManual"),voiceManual);EditorPrefs.SetString(Pref("voiceDevice"),voiceDevice);EditorPrefs.SetFloat(Pref("voiceThreshold"),voiceThreshold);
+            EditorPrefs.SetBool(Pref("voiceTab"),voiceTab);EditorPrefs.SetBool(Pref("voiceManual"),voiceManual);EditorPrefs.SetInt(Pref("voiceSampleRate"),voiceSampleRate);EditorPrefs.SetString(Pref("voiceDevice"),voiceDevice);EditorPrefs.SetFloat(Pref("voiceThreshold"),voiceThreshold);
             if(rememberKey&&!string.IsNullOrEmpty(key))EditorPrefs.SetString(Pref("key"),key);else EditorPrefs.DeleteKey(Pref("key"));
         }
         [MenuItem("Window/MotionAI/Motion Studio")]
         public static void Open()=>GetWindow<MotionStudio>("MotionAI Studio");
         void OnEnable(){minSize=new Vector2(380,600);LoadSettings();RestoreSessionMotion();EditorApplication.playModeStateChanged+=PlayModeChanged;EditorApplication.update+=TickPendingRequest;EditorSceneManager.sceneSaved+=SceneSaved;EditorSceneManager.sceneOpened+=SceneOpened;TryAutoSelectTarget();}
-        void OnDisable(){KeepSessionMotion();SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;EditorSceneManager.sceneSaved-=SceneSaved;EditorSceneManager.sceneOpened-=SceneOpened;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
+        void OnDisable(){localMicWav=null;KeepSessionMotion();SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;EditorSceneManager.sceneSaved-=SceneSaved;EditorSceneManager.sceneOpened-=SceneOpened;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
         void SceneOpened(UnityEngine.SceneManagement.Scene scene,OpenSceneMode mode){if(!IsScenePlayer(player)){TryAutoSelectTarget();Repaint();}}
         void SceneSaved(UnityEngine.SceneManagement.Scene scene){if(!Application.isPlaying&&IsScenePlayer(player)&&player.gameObject.scene==scene)RememberTarget();}
         void PlayModeChanged(PlayModeStateChange state)
@@ -164,7 +166,7 @@ namespace MotionAI.Editor
         string T(string en,string ja)=>japanese?ja:en;
         MotionApiClient Client()=>new MotionApiClient(url,string.IsNullOrEmpty(key)?Environment.GetEnvironmentVariable("MOTION_API_KEY"):key){AllowInsecureRemoteHttp=lan,VerifyTlsCertificate=verifyTls};
         GenerationRequest Request()=>new GenerationRequest{Input=prompt,Duration=duration,Steps=steps,Language=inputLanguage,OutputLanguage=outputLanguage};
-        void Configure(){player.baseUrl=MotionApiClient.NormalizeBaseUrl(url);player.SetApiKey(string.IsNullOrEmpty(key)?null:key);player.allowTrustedLanHttp=lan;player.verifyTlsCertificate=verifyTls;player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;player.conditionNextPose=fromPose;}
+        void Configure(){player.SetStudioConnection(url,string.IsNullOrEmpty(key)?null:key,lan,verifyTls);player.useSse=sse;player.progressivePlayback=progressive;player.inputLanguage=inputLanguage;player.outputLanguage=outputLanguage;player.conditionNextPose=fromPose;}
         void SetResult(string message,bool error=false){status=message;operationError=error;operationName="";Repaint();}
         async void Run(string name,Func<CancellationToken,Task> work,string success,bool continuous=false)
         {
@@ -343,7 +345,7 @@ namespace MotionAI.Editor
             {
                 GUILayout.Label("MotionAI Studio",EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("0.4.3",EditorStyles.miniLabel);
+                GUILayout.Label("0.4.4",EditorStyles.miniLabel);
                 if(GUILayout.Button(japanese?"EN":"日本語",EditorStyles.miniButton,GUILayout.Width(55))){japanese=!japanese;SaveSettings();}
             }
             var names=new[]{T("Motion","モーション"),T("Files","ファイル"),T("Behavior","自律動作"),T("Connection","接続")};
@@ -511,6 +513,8 @@ namespace MotionAI.Editor
                     int selected=Array.IndexOf(devices,voiceDevice)+1;
                     if(!string.IsNullOrEmpty(voiceDevice)&&selected==0){names.Add(voiceDevice+T(" (unavailable)","（未接続）"));selected=names.Count-1;}
                     int next=EditorGUILayout.Popup(T("Microphone","マイク"),selected,names.ToArray());if(next!=selected&&next<=devices.Length)voiceDevice=next==0?"":devices[next-1];
+                    int[] rates={0,48000,44100,16000};string[] labels={T("Auto (Unity audio rate)","自動（Unityの音声周波数）"),"48000 Hz","44100 Hz","16000 Hz"};
+                    int rateIndex=Math.Max(0,Array.IndexOf(rates,voiceSampleRate));voiceSampleRate=rates[EditorGUILayout.Popup(T("Capture sample rate","録音周波数"),rateIndex,labels)];
                     voiceManual=GUILayout.Toolbar(voiceManual?1:0,new[]{T("Auto (VAD)","自動（VAD）"),T("Manual (REST)","手動（REST）")},GUILayout.Height(26))==1;
                     if(voiceManual)Notice(T("Record once, then click Finish and play. Uses HTTPS REST only (no WebSocket). Maximum 30 seconds.","録音後に『録音終了・生成』を押します．WebSocketを使わずHTTPS RESTで処理します．最大30秒です．"));
                     else Notice(T("Engine detects utterance endings automatically. Keep speaking; new generated motions replace playback. Up to 3 queued commands.","発話終了をEngineが自動検出します．次々に話すと，新しい生成モーションに切り替わります．待機は最大3件です．"));
@@ -522,20 +526,28 @@ namespace MotionAI.Editor
                 bool hasMic=devices.Length>0&&(string.IsNullOrEmpty(voiceDevice)||Array.IndexOf(devices,voiceDevice)>=0);
                 if(!voiceActive&&reason!=null)Notice(reason,MessageType.Warning);
                 if(!verifyTls)Notice(T("TLS verification OFF (development only).","TLS検証OFF（開発専用）．"),MessageType.Warning);
-                if(!voiceActive&&Button(T("Test microphone (local only)","マイク入力テスト（ローカルのみ）"),false,cancel==null&&Application.isPlaying&&hasMic))StartMicTest();
-                if(!voiceActive&&Button(voiceManual?T("Start recording","録音開始"):T("Start microphone","マイク入力を開始"),true,reason==null))StartVoice();
+                if(EditorApplication.isPaused)Notice(T("Unity is paused. Resume Play Mode before recording.","Unityが一時停止しています．再開してから録音してください．"),MessageType.Warning);
+                if(!Application.runInBackground)Notice(T("Run In Background is off. Keep Unity focused while recording, or enable it in Player settings.","Run In BackgroundがOFFです．録音中はUnityを前面にするか，Player設定でONにしてください．"),MessageType.Info);
+                if(AudioSettings.outputSampleRate<=0)Notice(T("Unity audio is unavailable. Check Project Settings > Audio.","Unityの音声機能が利用できません．Project Settings → Audioを確認してください．"),MessageType.Warning);
+                bool canTest=cancel==null&&Application.isPlaying&&!EditorApplication.isPaused&&hasMic;
+                if(!voiceActive&&Button(T("Test microphone (local only)","マイク入力テスト（ローカルのみ）"),false,canTest))StartMicTest();
+                if(!voiceActive&&Button(T("Record 5 seconds locally","5秒間ローカル録音"),false,canTest))StartLocalRecording();
+                if(!voiceActive&&localMicWav!=null&&Button(T("Save local test WAV…","テスト録音をWAV保存…")))TryAction(()=>{string path=EditorUtility.SaveFilePanel(T("Save local recording","ローカル録音を保存"),"","microphone-test.wav","wav");if(!string.IsNullOrEmpty(path))File.WriteAllBytes(path,localMicWav);});
+                if(!voiceActive&&localMicWav!=null&&Button(T("Discard local recording","テスト録音を消去")))localMicWav=null;
+                if(!voiceActive&&Button(voiceManual?T("Start recording","録音開始"):T("Start microphone","マイク入力を開始"),true,reason==null&&!EditorApplication.isPaused))StartVoice();
                 if(voiceActive)
                 {
                     if(!voiceMonitor&&voiceManual&&Button(T("Finish recording and generate","録音終了・生成"),true,voiceRecording&&!voiceFinish))voiceFinish=true;
                     if(Button(T("Stop microphone / cancel","マイク停止・中断"),true)){if(voiceMonitor)cancel?.Cancel();else CancelOrStop();}
                 }
                 Notice(VoiceStateLabel());
-                var rect=GUILayoutUtility.GetRect(1,18,GUILayout.ExpandWidth(true));EditorGUI.ProgressBar(rect,Mathf.Clamp01(voiceLevel*4),T("Input level (×4 display)","入力レベル（表示4倍）")+" "+(20*Mathf.Log10(Mathf.Max(voiceLevel,1e-5f))).ToString("F1")+" dBFS");
+                var rect=GUILayoutUtility.GetRect(1,18,GUILayout.ExpandWidth(true));EditorGUI.ProgressBar(rect,Mathf.Clamp01((20*Mathf.Log10(Mathf.Max(voiceLevel,1e-5f))+60)/60),T("Input peak","入力ピーク")+" "+(20*Mathf.Log10(Mathf.Max(voiceLevel,1e-5f))).ToString("F1")+" dBFS");
                 if(voiceStats!=null){
                     var v=voiceStats;double seconds=v.CapturedSamples/(double)v.SampleRate;
                     EditorGUILayout.LabelField(T("Capture: ","入力：")+v.Device+" · "+v.SampleRate+" Hz / "+v.Channels+" ch · "+seconds.ToString("F1")+" s · "+T("peak ","最大 ")+(20*Mathf.Log10(Mathf.Max(v.Peak,1e-5f))).ToString("F1")+" dBFS",EditorStyles.wordWrappedLabel);
+                    EditorGUILayout.LabelField(T("Write position / RMS: ","書込位置 / RMS：")+v.WritePosition+" / "+v.BufferSamples+" · "+(20*Mathf.Log10(Mathf.Max(v.Rms,1e-5f))).ToString("F1")+" dBFS",EditorStyles.wordWrappedLabel);
                     if(v.NetworkActive)EditorGUILayout.LabelField(T("PCM sent: ","送信済み：")+v.SentFrames+T(" frames · waiting: "," フレーム・待機：")+v.QueuedFrames+" / 128 ("+(v.QueuedFrames*.032).ToString("F2")+" s)",EditorStyles.wordWrappedLabel);
-                    if(seconds>=2&&v.Peak<.001f)Notice(T("Microphone samples are near silent. Speak and check the selected input device / gain.","マイク入力がほぼ無音です．話しかけて，入力デバイスと音量を確認してください．"),MessageType.Warning);
+                    if(seconds>=2&&v.Peak<.001f)Notice(T("Samples arrive but are near silent. Try an explicitly named microphone, a different capture rate, and check Unity Audio / focus. This is not a WebSocket error.","サンプルは到着していますがほぼ無音です．マイクを明示選択し，録音周波数・Unity Audio・フォーカスを確認してください．WebSocketのエラーではありません．"),MessageType.Warning);
                 }
                 if(!string.IsNullOrEmpty(voiceJob))Notice(voiceJob);
                 if(!string.IsNullOrEmpty(voiceError))Notice(voiceError,MessageType.Error);
@@ -552,11 +564,23 @@ namespace MotionAI.Editor
             if(cancel!=null||!Application.isPlaying)return;
             voiceMonitor=true;voiceActive=true;voiceState="mic_start";voiceLevel=0;voiceStats=null;voiceError=voiceJob=voiceTranscript=voicePrompt="";SaveSettings();
             Run(T("Microphone test","マイク入力テスト"),async ct=>{
-                try{await VoiceInput.MonitorAsync(voiceDevice,UpdateVoiceStats,ct,()=>{voiceState="monitor";Repaint();});}
+                try{await VoiceInput.MonitorAsync(voiceDevice,UpdateVoiceStats,ct,()=>{voiceState="monitor";Repaint();},voiceSampleRate);}
                 catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
                 catch(Exception e){voiceError=e.Message;throw;}
                 finally{voiceMonitor=false;voiceActive=false;voiceLevel=0;voiceState="";Repaint();}
             },T("Microphone test finished.","マイク入力テスト終了．"));
+        }
+        void StartLocalRecording()
+        {
+            if(cancel!=null||!Application.isPlaying||EditorApplication.isPaused)return;
+            localMicWav=null;voiceMonitor=true;voiceActive=true;voiceState="mic_start";voiceLevel=0;voiceStats=null;voiceError=voiceJob="";SaveSettings();
+            Run(T("Local recording","ローカル録音"),async ct=>{
+                double begin=0;
+                try{localMicWav=await VoiceInput.RecordAsync(voiceDevice,()=>EditorApplication.timeSinceStartup-begin>=5,v=>voiceLevel=v,ct,()=>{begin=EditorApplication.timeSinceStartup;voiceState="monitor";Repaint();},UpdateVoiceStats,voiceSampleRate);voiceJob=T("Local recording ready. Save WAV to inspect it; nothing was sent.","ローカル録音完了．WAVを保存して確認できます．サーバへの送信は行っていません．");}
+                catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
+                catch(Exception e){voiceError=e.Message;throw;}
+                finally{voiceMonitor=false;voiceActive=false;voiceLevel=0;voiceState="";Repaint();}
+            },T("Local recording completed.","ローカル録音完了．"));
         }
         void StartVoice()
         {
@@ -581,8 +605,8 @@ namespace MotionAI.Editor
                         await target.GenerateAndPlayAsync(request,fromCurrentPose:fromPose,ct:token);token.ThrowIfCancellationRequested();
                         vrma=target.LastVrma;previousPlayerVrma=vrma;fileName="voice.vrma";voiceJob=T("Motion generated; playback started.","生成完了・再生を開始しました．");Repaint();
                     }
-                    if(voiceManual){voiceState="mic_start";var audio=await VoiceInput.RecordAsync(voiceDevice,()=>voiceFinish||target==null||!target.isActiveAndEnabled||!Application.isPlaying,v=>voiceLevel=v,ct,()=>{voiceState="manual";voiceRecording=true;Repaint();},UpdateVoiceStats);voiceRecording=false;voiceState="processing";voiceLevel=0;await Process(audio,ct);}
-                    else await VoiceInput.ListenAsync(api,voiceDevice,voiceThreshold,v=>{voiceState=v;Repaint();},v=>{voiceLevel=v;if(target==null||!target.isActiveAndEnabled||!Application.isPlaying)throw new InvalidOperationException("Voice target no longer available");},Process,ct,UpdateVoiceStats);
+                    if(voiceManual){voiceState="mic_start";var audio=await VoiceInput.RecordAsync(voiceDevice,()=>voiceFinish||target==null||!target.isActiveAndEnabled||!Application.isPlaying,v=>voiceLevel=v,ct,()=>{voiceState="manual";voiceRecording=true;Repaint();},UpdateVoiceStats,voiceSampleRate);voiceRecording=false;voiceState="processing";voiceLevel=0;await Process(audio,ct);}
+                    else await VoiceInput.ListenAsync(api,voiceDevice,voiceThreshold,v=>{voiceState=v;Repaint();},v=>{voiceLevel=v;if(target==null||!target.isActiveAndEnabled||!Application.isPlaying)throw new InvalidOperationException("Voice target no longer available");},Process,ct,UpdateVoiceStats,voiceSampleRate);
                 }catch(OperationCanceledException)when(ct.IsCancellationRequested){throw;}
                 catch(Exception e){voiceError=e.Message;voiceJob="";throw;}
                 finally{if(ct.IsCancellationRequested)voiceJob=T("Stopped / cancelled.","停止・中断しました．");voiceActive=false;voiceRecording=false;voiceLevel=0;voiceState="";Repaint();}
@@ -712,6 +736,7 @@ namespace MotionAI.Editor
         void DrawConnection()
         {
             Heading(T("Server connection","サーバ接続"));
+            Notice(T("One connection for all Studio-controlled characters. MotionPlayer Inspector connection fields are only for standalone scripts/builds.","Studioで操作する全キャラクターに共通の接続設定です．MotionPlayerのInspectorの接続設定は単独実行・ビルド用です．"));
             var oldUrl=url;var oldKey=key;var oldLan=lan;var oldVerify=verifyTls;
             using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
@@ -735,7 +760,7 @@ namespace MotionAI.Editor
                     if(!verifyTls)Notice(T("TLS verification is OFF. Development only.","TLS証明書の検証が無効です．開発・診断専用です．"),MessageType.Warning);
                 }
                 bool changed=oldUrl!=url||oldKey!=key||oldLan!=lan||oldVerify!=verifyTls;
-                if(changed){SetResult(T("Connection settings changed; check again.","接続設定を変更しました．再確認してください．"));connectionState=ConnectionState.Idle;healthVerified=false;connectionDetails="";connectionTarget="";engineDefaults="";if(IsScenePlayer(player)&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.verifyTlsCertificate=verifyTls;}}
+                if(changed){SetResult(T("Connection settings changed; check again.","接続設定を変更しました．再確認してください．"));connectionState=ConnectionState.Idle;healthVerified=false;connectionDetails="";connectionTarget="";engineDefaults="";if(IsScenePlayer(player)&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.ClearStudioConnection();}}
                 if(Button(T("Check connection","接続確認"),true,cancel==null))RunConnection(false);
                 if(Button(T("Check models","モデル一覧確認"),false,cancel==null))RunConnection(true);
                 if(Button(T("Check voice WebSocket","音声WebSocket確認"),false,cancel==null))RunSocketCheck(true);
@@ -743,6 +768,9 @@ namespace MotionAI.Editor
                 DrawConnectionResult();
                 EditorGUILayout.LabelField(T("Saved automatically per project. Blank token uses MOTION_API_KEY, if set.","設定はプロジェクトごとに自動保存されます．キー空欄時はMOTION_API_KEYを使用します．"),EditorStyles.wordWrappedLabel);
             }
+            Gap();Heading(T("Standalone / build (optional)","単独実行・ビルド用（任意）"));
+            Notice(T("Studio uses its own project preferences. To share the URL in a built application, explicitly create/update a runtime profile. The API token is never copied; TLS verification defaults to ON in the profile.","Studioはプロジェクトごとの設定を使用します．ビルドでも共通URLを使用する場合だけ，下のボタンで共通設定を作成します．APIキーはコピーせず，TLS検証はONにします．"));
+            if(Button(T("Save URL as shared runtime profile…","URLをビルド用共通設定に保存…"),false,cancel==null&&!Application.isPlaying))TryAction(()=>MotionPlayerInspector.SaveRuntimeProfile(url));
             Gap();Heading(T("Engine configuration","Engine設定"));
             if(Button(T("Read Engine defaults","Engine標準設定を取得"),false,cancel==null))Run(T("Reading Engine defaults","標準設定を取得"),async ct=>engineDefaults=(await Client().DefaultsAsync(ct)).ToString(),T("Engine defaults received.","Engine標準設定を取得しました．"));
             if(!string.IsNullOrEmpty(engineDefaults)){EditorGUILayout.SelectableLabel(engineDefaults,EditorStyles.wordWrappedLabel,GUILayout.MinHeight(100),GUILayout.Height(150));if(Button(T("Copy defaults","標準設定をコピー")))EditorGUIUtility.systemCopyBuffer=engineDefaults;}

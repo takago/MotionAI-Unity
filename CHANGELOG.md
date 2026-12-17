@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4 — Clarify connection ownership and microphone capture
+
+- Hide standalone connection fields behind an explicit Inspector foldout; Studio uses one project preference and a nonserialized connection snapshot. Optional runtime profile shares a URL across players in builds without copying credentials or insecure TLS settings. Legacy fields remain available.
+- Capture at Unity audio output rate by default (selectable 16/44.1/48 kHz), read behind the write head, show RMS, peak and write position, warn on pause/focus, add local five-second recording with explicit WAV export. No Engine, WebSocket, AEC or OS-specific changes. Unity hardware tests pending.
+
 ## 0.4.3 — Decouple microphone capture and voice transport
 
 - Capture on the Unity thread; serialize network writes on an independent async worker with bounded FIFO and send timeout. Discard microphone startup samples before regular polling; improve peak visibility and capture/queue diagnostics.

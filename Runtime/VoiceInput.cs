@@ -52,6 +52,9 @@ namespace MotionAI
         public long CapturedSamples {get; internal set;}
         public float Level {get; internal set;}
         public float Peak {get; internal set;}
+        public float Rms {get; internal set;}
+        public int WritePosition {get; internal set;}
+        public int BufferSamples {get; internal set;}
         public long SentFrames {get; internal set;}
         public int QueuedFrames {get; internal set;}
         public bool NetworkActive {get; internal set;}
@@ -80,31 +83,53 @@ namespace MotionAI
     // Unity microphone APIs must be called from the Unity main thread (Play Mode).
     sealed class MicrophoneCapture:IDisposable
     {
-        readonly string device; AudioClip clip; VoicePcmEncoder encoder; int position; bool started;
-        double lastPoll,lastSample; readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+        readonly string device; readonly int requestedRate;
+        AudioClip clip; VoicePcmEncoder encoder; int position,writePosition,safetySamples; bool started;
+        double lastPoll,lastAdvance; readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
         public float Level {get;private set;}
-        float peakEver;long capturedSamples;
-        public VoiceCaptureStats Snapshot(VoiceFrameBuffer buffer=null)=>new VoiceCaptureStats{Device=device??"System default",SampleRate=clip.frequency,Channels=clip.channels,CapturedSamples=capturedSamples,Level=Level,Peak=peakEver,NetworkActive=buffer!=null,SentFrames=buffer?.Sent??0,QueuedFrames=buffer?.Count??0};
-        public MicrophoneCapture(string device){this.device=string.IsNullOrEmpty(device)?null:device;}
+        float peakEver,rms;long capturedSamples;
+        public VoiceCaptureStats Snapshot(VoiceFrameBuffer buffer=null)=>new VoiceCaptureStats{Device=device??"System default",SampleRate=clip.frequency,Channels=clip.channels,CapturedSamples=capturedSamples,Level=Level,Peak=peakEver,Rms=rms,WritePosition=writePosition,BufferSamples=clip.samples,NetworkActive=buffer!=null,SentFrames=buffer?.Sent??0,QueuedFrames=buffer?.Count??0};
+        public MicrophoneCapture(string device,int requestedRate){this.device=string.IsNullOrEmpty(device)?null:device;this.requestedRate=requestedRate;}
         public async Task StartAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            if(!Application.isPlaying)throw new InvalidOperationException("Enter Play Mode before recording");
             if((Microphone.devices??Array.Empty<string>()).Length==0)throw new InvalidOperationException("No microphone found");
             if(device!=null&&Array.IndexOf(Microphone.devices,device)<0)throw new InvalidOperationException("Selected microphone is no longer available");
-            Microphone.GetDeviceCaps(device,out int min,out int max);int rate=max==0?48000:Math.Max(min,Math.Min(48000,max));
-            clip=Microphone.Start(device,true,8,rate);started=true;if(clip==null)throw new IOException("Microphone could not start");
-            encoder=new VoicePcmEncoder(clip.frequency,clip.channels);double deadline=clock.Elapsed.TotalSeconds+5;
-            while(Microphone.GetPosition(device)<=0){ct.ThrowIfCancellationRequested();if(clock.Elapsed.TotalSeconds>deadline)throw new TimeoutException("Microphone did not start; check device and permissions");await Task.Delay(20,ct);}
-            // Ignore startup samples: the first regular poll starts at the actual write head.
-            position=Microphone.GetPosition(device);if(position<0||position>=clip.samples)throw new IOException("Invalid microphone start position");
-            lastPoll=lastSample=clock.Elapsed.TotalSeconds;
+            if(Microphone.IsRecording(device))throw new InvalidOperationException("The selected microphone is already recording in Unity. Stop the other microphone operation first.");
+            Microphone.GetDeviceCaps(device,out int min,out int max);
+            int rate=SelectRate(requestedRate,AudioSettings.outputSampleRate,min,max);
+            clip=Microphone.Start(device,true,8,rate);if(clip==null)throw new IOException("Microphone could not start at "+rate+" Hz; try a different capture rate/device and check Unity Audio settings");started=true;
+            encoder=new VoicePcmEncoder(clip.frequency,clip.channels);
+            safetySamples=Math.Max(1,clip.frequency*40/1000); // keep a short distance from the native write head
+            double deadline=clock.Elapsed.TotalSeconds+5;
+            while(true){ct.ThrowIfCancellationRequested();writePosition=Microphone.GetPosition(device);if(writePosition>=safetySamples&&writePosition<clip.samples)break;if(clock.Elapsed.TotalSeconds>deadline)throw new TimeoutException("Microphone write position did not advance at "+rate+" Hz; check device, Unity Audio, Play Mode pause/focus and permissions");await Task.Delay(20,ct);}
+            position=writePosition-safetySamples;
+            lastPoll=lastAdvance=clock.Elapsed.TotalSeconds;
         }
+        internal static int SelectRate(int requested,int output,int min,int max)
+        {
+            int rate=requested>0?requested:output>0?output:48000;
+            if(min>0)rate=Math.Max(min,rate);if(max>0)rate=Math.Min(max,rate);
+            if(rate<8000||rate>192000)throw new ArgumentException("Unsupported microphone sample rate: "+rate);
+            return rate;
+        }
+        internal static int AvailableSamples(int read,int write,int length,int safety)
+        {return Math.Max(0,(write-read+length)%length-safety);}
         public void Poll(Action<byte[]> emit)
         {
             if(!Microphone.IsRecording(device))throw new IOException("Microphone stopped unexpectedly");
-            double now=clock.Elapsed.TotalSeconds;double gap=now-lastPoll;if(gap>=clip.samples/(double)clip.frequency-.5)throw new IOException("Microphone buffer overrun (Editor paused or stalled for "+gap.ToString("F2")+" s)");lastPoll=now;
-            int next=Microphone.GetPosition(device);if(next<0||next>=clip.samples)throw new IOException("Invalid microphone position");int count=(next-position+clip.samples)%clip.samples;if(count>(now-lastSample+.75)*clip.frequency)throw new IOException("Microphone write position jumped: "+position+" -> "+next+" ("+count+" samples in "+(now-lastSample).ToString("F2")+" s). Check microphone device / Editor pause.");if(count==0){Level*= (float)Math.Exp(-gap/0.25);if(now-lastSample>2)throw new IOException("Microphone stopped supplying samples: "+(device??"System default"));return;}lastSample=now;capturedSamples+=count;
-            float peak=0;Level*=(float)Math.Exp(-gap/0.25);while(count>0){int n=Math.Min(count,Math.Min(2048,clip.samples-position));var block=new float[n*clip.channels];if(!clip.GetData(block,position))throw new IOException("Could not read microphone samples");foreach(float v in block)if(!float.IsNaN(v)&&!float.IsInfinity(v))peak=Math.Max(peak,Math.Abs(v));peakEver=Math.Max(peakEver,peak);Level=Math.Max(peak,Level);encoder.Feed(block,emit);position=(position+n)%clip.samples;count-=n;}
+            double now=clock.Elapsed.TotalSeconds;double gap=now-lastPoll;
+            if(gap>=clip.samples/(double)clip.frequency-.5)throw new IOException("Microphone buffer overrun (Editor paused or stalled for "+gap.ToString("F2")+" s)");lastPoll=now;
+            int next=Microphone.GetPosition(device);if(next<0||next>=clip.samples)throw new IOException("Invalid microphone position");
+            int advanced=(next-writePosition+clip.samples)%clip.samples;
+            if(advanced>(now-lastAdvance+.75)*clip.frequency)throw new IOException("Microphone write position jumped: "+writePosition+" -> "+next+" ("+advanced+" samples in "+(now-lastAdvance).ToString("F2")+" s). Check microphone device / Editor pause.");
+            if(advanced>0){writePosition=next;lastAdvance=now;}else if(now-lastAdvance>2)throw new IOException("Microphone write position stopped: "+(device??"System default")+". Check Unity Audio, Play Mode pause/focus and device permissions.");
+            int count=AvailableSamples(position,writePosition,clip.samples,safetySamples);
+            Level*=(float)Math.Exp(-gap/.25);if(count==0)return;
+            capturedSamples+=count;float peak=0;double energy=0;int valid=0;
+            while(count>0){int n=Math.Min(count,Math.Min(2048,clip.samples-position));var block=new float[n*clip.channels];if(!clip.GetData(block,position))throw new IOException("Could not read microphone samples");foreach(float v in block)if(!float.IsNaN(v)&&!float.IsInfinity(v)){peak=Math.Max(peak,Math.Abs(v));energy+=(double)v*v;valid++;}encoder.Feed(block,emit);position=(position+n)%clip.samples;count-=n;}
+            rms=valid>0?(float)Math.Sqrt(energy/valid):0;peakEver=Math.Max(peakEver,peak);Level=Math.Max(peak,Level);
         }
         public void Dispose(){if(started){started=false;Microphone.End(device);}if(clip!=null){UnityEngine.Object.Destroy(clip);clip=null;}}
     }
@@ -112,9 +137,9 @@ namespace MotionAI
     public static class VoiceInput
     {
         const int MaxWav=16*1024*1024;
-        public static async Task<byte[]> RecordAsync(string device,Func<bool> finish,Action<float> level,CancellationToken ct,Action onStarted=null,Action<VoiceCaptureStats> diagnostics=null)
+        public static async Task<byte[]> RecordAsync(string device,Func<bool> finish,Action<float> level,CancellationToken ct,Action onStarted=null,Action<VoiceCaptureStats> diagnostics=null,int captureRate=0)
         {
-            using(var mic=new MicrophoneCapture(device))using(var pcm=new MemoryStream()){
+            using(var mic=new MicrophoneCapture(device,captureRate))using(var pcm=new MemoryStream()){
                 await mic.StartAsync(ct);onStarted?.Invoke();diagnostics?.Invoke(mic.Snapshot());int max=VoicePcmEncoder.Rate*2*30;var clock=System.Diagnostics.Stopwatch.StartNew();
                 while(!finish()&&pcm.Length<max&&clock.Elapsed.TotalSeconds<30){ct.ThrowIfCancellationRequested();mic.Poll(b=>{if(pcm.Length+b.Length<=max)pcm.Write(b,0,b.Length);});level?.Invoke(mic.Level);diagnostics?.Invoke(mic.Snapshot());if(pcm.Length+VoicePcmEncoder.FrameBytes>max)break;await Task.Delay(20,ct);}
                 ct.ThrowIfCancellationRequested();if(pcm.Length<VoicePcmEncoder.Rate/2)throw new IOException("Recording is too short (minimum 0.25 seconds)");return VoicePcmEncoder.Wav(pcm.ToArray());
@@ -130,9 +155,9 @@ namespace MotionAI
             while(true){ct.ThrowIfCancellationRequested();var msg=await Receive(ws,ct);ct.ThrowIfCancellationRequested();if(msg.type==WebSocketMessageType.Binary){if(msg.bytes.Length<44||Encoding.ASCII.GetString(msg.bytes,0,4)!="RIFF"||Encoding.ASCII.GetString(msg.bytes,8,4)!="WAVE")throw new IOException("Invalid voice WAV from Engine");if(pending.Count>=3){state?.Invoke("queue_full");continue;}pending.Enqueue(msg.bytes);}else{var type=JObject.Parse(Encoding.UTF8.GetString(msg.bytes)).Value<string>("type");if(type=="speech"||type=="listening")state?.Invoke(type);else if(type=="error")throw new IOException("Engine voice stream error");}}
         }
         // A standalone microphone test does not open a socket, send audio or create a file.
-        public static async Task MonitorAsync(string device,Action<VoiceCaptureStats> diagnostics,CancellationToken ct,Action onStarted=null)
+        public static async Task MonitorAsync(string device,Action<VoiceCaptureStats> diagnostics,CancellationToken ct,Action onStarted=null,int captureRate=0)
         {
-            using(var mic=new MicrophoneCapture(device)){
+            using(var mic=new MicrophoneCapture(device,captureRate)){
                 await mic.StartAsync(ct);onStarted?.Invoke();
                 while(true){ct.ThrowIfCancellationRequested();mic.Poll(_=>{});diagnostics?.Invoke(mic.Snapshot());await Task.Delay(15,ct);}
             }
@@ -156,10 +181,10 @@ namespace MotionAI
         }
         static async Task ProcessLoop(Queue<byte[]> pending,Func<byte[],CancellationToken,Task> utterance,CancellationToken ct)
         {while(true){ct.ThrowIfCancellationRequested();if(pending.Count>0)await utterance(pending.Dequeue(),ct);else await Task.Delay(25,ct);}}
-        public static async Task ListenAsync(MotionApiClient api,string device,float threshold,Action<string> state,Action<float> level,Func<byte[],CancellationToken,Task> utterance,CancellationToken ct,Action<VoiceCaptureStats> diagnostics=null)
+        public static async Task ListenAsync(MotionApiClient api,string device,float threshold,Action<string> state,Action<float> level,Func<byte[],CancellationToken,Task> utterance,CancellationToken ct,Action<VoiceCaptureStats> diagnostics=null,int captureRate=0)
         {
             if(api==null||utterance==null||float.IsNaN(threshold)||threshold<.1f||threshold>.95f)throw new ArgumentException("Invalid voice settings");
-            using(var mic=new MicrophoneCapture(device))using(var session=CancellationTokenSource.CreateLinkedTokenSource(ct))using(var frames=new VoiceFrameBuffer()){
+            using(var mic=new MicrophoneCapture(device,captureRate))using(var session=CancellationTokenSource.CreateLinkedTokenSource(ct))using(var frames=new VoiceFrameBuffer()){
                 var token=session.Token;var uri=api.VoiceSocketUri();state?.Invoke("connecting");WebSocket ws=null;
                 try{
                 using(var handshake=CancellationTokenSource.CreateLinkedTokenSource(token)){handshake.CancelAfter(15000);try{ws=await api.ConnectSocketAsync(true,handshake.Token);var hello=Encoding.UTF8.GetBytes(new JObject{["threshold"]=threshold}.ToString(Newtonsoft.Json.Formatting.None));await ws.SendAsync(new ArraySegment<byte>(hello),WebSocketMessageType.Text,true,handshake.Token);var ready=await Receive(ws,handshake.Token);if(ready.type!=WebSocketMessageType.Text||JObject.Parse(Encoding.UTF8.GetString(ready.bytes)).Value<string>("type")!="ready")throw new IOException("Engine voice ready not received");}catch(OperationCanceledException)when(!token.IsCancellationRequested){throw new TimeoutException("Voice WebSocket handshake timed out: "+uri);}}

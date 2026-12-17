@@ -69,3 +69,8 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 - In Play Mode, choose a named mic and run local-only test without server access; check increasing capture duration and nonzero peak while speaking; stop/restart and verify cleanup. Repeat for default device, silent input, pause, unplug and Play Mode exit.
 - Auto VAD: check capture duration, sent frames (~31.25/s at steady state), low backlog, speech/listening and playback. Test slow server and disconnect: queue stays bounded and timeout/error appears instead of freezing the input meter. Check that manual REST still works.
 - Added bounded FIFO order, capacity and cancellation NUnit test; not run in this environment.
+
+## 0.4.4 (Unity verification pending)
+
+- In Inspector, verify connection fields are collapsed; Studio-generated requests use the Studio URL and leave serialized fields unchanged. Test shared runtime profile, explicit local override and environment key; verify no secret copied and profile TLS defaults to ON.
+- Test local mic monitor and five-second WAV capture without server, at Auto / 16 / 44.1 / 48 kHz, including ring wrap and pause/focus. Verify actual sample rate, advancing cursor, nonzero RMS, WAV contents and no audio egress. Test both voice modes after the local test. Unity tests include rate selection, ring safety and connection precedence.

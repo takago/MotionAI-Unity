@@ -1,4 +1,4 @@
-# MotionAI-Unity 0.4.3
+# MotionAI-Unity 0.4.4
 
 An MIT-licensed **technical preview** Unity 6 package for [VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine). Generate and recognize human body motions over HTTP, load VRMA at runtime, and apply them to calibrated Unity Humanoid skeletons (including imported VRM 1.0 avatars). No Unity CLI, LLM, or model weights are bundled. [日本語](README.ja.md).
 
@@ -86,7 +86,7 @@ In 0.2.5, connection and model-list results appear immediately below the check b
 
 TLS verification is enabled by default and the Studio setting is saved per project. Changing the server origin resets verification to enabled. The opt-out affects only this client’s HTTPS requests (including SSE) and WSS connections. Starting in 0.4.2, opted-out WSS uses a dedicated SslStream with a local callback, a validated HTTP upgrade and the managed WebSocket framing API. Verified WSS still uses ClientWebSocket. If Unity still rejects the certificate, use a trusted CA; this workaround is not yet verified in Unity. Reconnect existing pose sessions after changing settings. Runtime code can set `MotionPlayer.verifyTlsCertificate` or `MotionApiClient.VerifyTlsCertificate`. Never disable verification in a public build. Check connection uses a 30-second request deadline and an Editor watchdog (35 seconds per endpoint).
 
-## Studio 0.4.3
+## Studio 0.4.4
 
 - **Motion:** character setup, Play Mode, sample prompts, duration, Generate and play, continuous generation. Advanced generation and playback settings are collapsible.
 - **Files:** bundled or local VRMA, latest generated motion, play/loop/save, recognition, text/audio generation without playback, experimental AnimationClip conversion. The last selected motion is temporarily kept in the project's Temp directory for Editor-session domain reloads; use Save VRMA for durable storage.
@@ -118,3 +118,9 @@ Select the playback target in Edit Mode and save the scene (Ctrl+S). Studio rest
 ### Microphone and transport diagnostics (0.4.3)
 
 In Play Mode, Motion → Voice → Test microphone (local only) checks the device without sending audio, saving a recording, or requiring an Engine connection or a character. Inspect the capture duration, peak level and device; try an explicitly named microphone if the default is silent. Stop the local test before Auto (VAD). Capture remains on Unity's main thread; a dedicated async worker sends ordered 32 ms PCM frames. Inspect sent and waiting counts. The bounded 128-frame queue fails explicitly on sustained backpressure; a send deadline is 3 seconds. Unity runtime verification is pending.
+
+### Connection ownership and microphone troubleshooting (0.4.4)
+
+For Studio use, configure only Connection. The MotionPlayer Inspector hides standalone connection fields in a foldout. Studio binds its project preferences to each controlled player without changing scene connection fields. For script/build use, optionally create a shared runtime profile from Connection; it saves a URL to `Assets/Resources/MotionAI/Connection.asset`, with TLS verification ON and no token. Supply the token via `SetApiKey` or `MOTION_API_KEY`. Without a profile the legacy player fields still work; enable the standalone override to use those fields even with a profile. Studio operations take precedence for their target until the binding is cleared or the player is disabled.
+
+In Play Mode, select an explicitly named microphone in Motion → Voice, use Auto capture rate (Unity audio output rate), then Test microphone (local only). If silent, try 48000 / 44100 / 16000 Hz. Inspect elapsed samples, write position, peak and RMS; a moving cursor with silent samples is different from a stalled microphone. Keep Unity focused or enable Run In Background, ensure Unity Audio is enabled, and do not pause Play Mode. The new five-second local recording can be explicitly saved as a 16 kHz mono WAV; no audio is sent or written unless you choose Save. This does not play audio through speakers. Native microphone behavior is not verified here.
