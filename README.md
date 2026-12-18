@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> This standalone repository is no longer actively developed. Its SDK and demo have moved to [MotionAI-DotNet](https://github.com/takago/MotionAI-DotNet). See the [v0.3.0 release](https://github.com/takago/MotionAI-DotNet/releases/tag/v0.3.0) for current packages and demos. The original documentation below is retained for historical reference.
+
 # MotionAI-Unity
 
 **Control Unity characters with text, voice and AI-driven autonomous motion.**

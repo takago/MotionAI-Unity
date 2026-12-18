@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> この単独リポジトリの開発は終了し，SDKとデモは[MotionAI-DotNet](https://github.com/takago/MotionAI-DotNet)に移行しました．最新の配布物は[v0.3.0リリース](https://github.com/takago/MotionAI-DotNet/releases/tag/v0.3.0)を参照してください．以下は旧版の記録です．
+
 # MotionAI-Unity
 
 **自然言語・音声・AIによる自律動作でUnityのキャラクターを動かす．**
