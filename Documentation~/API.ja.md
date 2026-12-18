@@ -17,7 +17,7 @@ player.Stop();
 
 ## 単独実行・ビルド用接続
 
-Studioでは「接続」タブだけで設定します．MotionPlayerのInspectorの接続欄は単独実行・ビルド用の折りたたみに移動しました．Studioの接続先はシーンの設定を変更しません．ビルド用には任意で `Assets/Resources/MotionAI/Connection.asset` に共通URLを保存できます．TLS検証はONで保存し，APIキーはコピーしません．実行時は `SetApiKey` または `MOTION_API_KEY` を使います．共通設定がない場合は従来の個別設定が有効です．Studioの操作時はStudio設定が優先されます．
+Demoでは「接続」タブだけで設定します．MotionPlayerのInspectorの接続欄は単独実行・ビルド用の折りたたみに移動しました．Demoの接続先はシーンの設定を変更しません．ビルド用には任意で `Assets/Resources/MotionAI/Connection.asset` に共通URLを保存できます．TLS検証はONで保存し，APIキーはコピーしません．実行時は `SetApiKey` または `MOTION_API_KEY` を使います．共通設定がない場合は従来の個別設定が有効です．Demoの操作時はDemo設定が優先されます．
 
 ## 音声API
 

@@ -59,8 +59,8 @@ namespace MotionAI.Editor
             EditorPrefs.SetBool(Pref("voiceTab"),voiceTab);EditorPrefs.SetBool(Pref("voiceManual"),voiceManual);EditorPrefs.SetInt(Pref("voiceSampleRate"),voiceSampleRate);EditorPrefs.SetString(Pref("voiceDevice"),voiceDevice);EditorPrefs.SetFloat(Pref("voiceThreshold"),voiceThreshold);
             if(rememberKey&&!string.IsNullOrEmpty(key))EditorPrefs.SetString(Pref("key"),key);else EditorPrefs.DeleteKey(Pref("key"));
         }
-        [MenuItem("Window/MotionAI/Motion Studio")]
-        public static void Open()=>GetWindow<MotionStudio>("MotionAI Studio");
+        [MenuItem("Window/MotionAI/MotionAI Unity Demo")]
+        public static void Open()=>GetWindow<MotionStudio>("MotionAI Unity Demo");
         void OnEnable(){minSize=new Vector2(380,600);LoadSettings();RestoreSessionMotion();EditorApplication.playModeStateChanged+=PlayModeChanged;EditorApplication.update+=TickPendingRequest;EditorSceneManager.sceneSaved+=SceneSaved;EditorSceneManager.sceneOpened+=SceneOpened;TryAutoSelectTarget();}
         void OnDisable(){localMicWav=null;KeepSessionMotion();SaveSettings();EditorApplication.playModeStateChanged-=PlayModeChanged;EditorApplication.update-=TickPendingRequest;EditorSceneManager.sceneSaved-=SceneSaved;EditorSceneManager.sceneOpened-=SceneOpened;cancel?.Cancel();if(player!=null&&Application.isPlaying){player.GetComponent<SharedPoseSession>()?.Disconnect();player.Stop();}}
         void SceneOpened(UnityEngine.SceneManagement.Scene scene,OpenSceneMode mode){if(!IsScenePlayer(player)){TryAutoSelectTarget();Repaint();}}
@@ -346,9 +346,9 @@ namespace MotionAI.Editor
         {
             using(new EditorGUILayout.HorizontalScope())
             {
-                GUILayout.Label("MotionAI Studio",EditorStyles.boldLabel);
+                GUILayout.Label("MotionAI Unity Demo",EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("0.4.6",EditorStyles.miniLabel);
+                GUILayout.Label("0.4.7",EditorStyles.miniLabel);
                 if(GUILayout.Button(japanese?"EN":"日本語",EditorStyles.miniButton,GUILayout.Width(55))){japanese=!japanese;SaveSettings();}
             }
             var names=new[]{T("Motion","モーション"),T("Files","ファイル"),T("Behavior","自律動作"),T("Connection","接続")};
@@ -800,7 +800,7 @@ namespace MotionAI.Editor
         void DrawConnection()
         {
             Heading(T("Server connection","サーバ接続"));
-            Notice(T("One connection for all Studio-controlled characters. MotionPlayer Inspector connection fields are only for standalone scripts/builds.","Studioで操作する全キャラクターに共通の接続設定です．MotionPlayerのInspectorの接続設定は単独実行・ビルド用です．"));
+            Notice(T("One connection for all Demo-controlled characters. MotionPlayer Inspector connection fields are only for standalone scripts/builds.","Demoで操作する全キャラクターに共通の接続設定です．MotionPlayerのInspectorの接続設定は単独実行・ビルド用です．"));
             var oldUrl=url;var oldKey=key;var oldLan=lan;var oldVerify=verifyTls;
             using(new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
@@ -833,7 +833,7 @@ namespace MotionAI.Editor
                 EditorGUILayout.LabelField(T("Saved automatically per project. Blank token uses MOTION_API_KEY, if set.","設定はプロジェクトごとに自動保存されます．キー空欄時はMOTION_API_KEYを使用します．"),EditorStyles.wordWrappedLabel);
             }
             Gap();Heading(T("Standalone / build (optional)","単独実行・ビルド用（任意）"));
-            Notice(T("Studio uses its own project preferences. To share the URL in a built application, explicitly create/update a runtime profile. The API token is never copied; TLS verification defaults to ON in the profile.","Studioはプロジェクトごとの設定を使用します．ビルドでも共通URLを使用する場合だけ，下のボタンで共通設定を作成します．APIキーはコピーせず，TLS検証はONにします．"));
+            Notice(T("Demo uses its own project preferences. To share the URL in a built application, explicitly create/update a runtime profile. The API token is never copied; TLS verification defaults to ON in the profile.","Demoはプロジェクトごとの設定を使用します．ビルドでも共通URLを使用する場合だけ，下のボタンで共通設定を作成します．APIキーはコピーせず，TLS検証はONにします．"));
             if(Button(T("Save URL as shared runtime profile…","URLをビルド用共通設定に保存…"),false,cancel==null&&!Application.isPlaying))TryAction(()=>MotionPlayerInspector.SaveRuntimeProfile(url));
             Gap();Heading(T("Engine configuration","Engine設定"));
             if(Button(T("Read Engine defaults","Engine標準設定を取得"),false,cancel==null))Run(T("Reading Engine defaults","標準設定を取得"),async ct=>engineDefaults=(await Client().DefaultsAsync(ct)).ToString(),T("Engine defaults received.","Engine標準設定を取得しました．"));

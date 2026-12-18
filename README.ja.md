@@ -2,7 +2,7 @@
 
 **自然言語・音声・AIによる自律動作でUnityのキャラクターを動かす．**
 
-MotionAI-Unityは，[VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) と連携するUnity 6向けオープンソースSDKです．MotionAI Studioを使えばプログラミング不要で試せます．C# APIを使ったアプリケーション開発にも対応します．
+MotionAI-Unityは，[VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) と連携するUnity 6向けオープンソースSDKです．MotionAI Unity Demoを使えばプログラミング不要で試せます．C# APIを使ったアプリケーション開発にも対応します．
 
 [English](README.md) · [リリース](https://github.com/takago/MotionAI-Unity/releases) · [変更履歴](CHANGELOG.md) · [MITライセンス](LICENSE)
 
@@ -14,7 +14,7 @@ MotionAI-Unityは，[VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Eng
 - **姿勢条件付き生成**：現在の姿勢や直前の動作の終端姿勢を考慮して次のモーションを生成します．
 - **Humanoid・VRM対応**：一般的なUnity HumanoidやUniVRMでインポートしたVRM 1.0に適用できます．クロスフェード，部位別再生，反復，移動方式に対応します．
 - **VRMAツール**：読み込み・再生・保存・自然言語による動作説明，WAV音声からの生成，AnimationClip変換（実験的）．
-- **MotionAI Studio・C# API**：すぐに試せるEditor拡張と，開発者向けのランタイムコンポーネントを提供します．
+- **MotionAI Unity Demo・C# API**：すぐに試せるEditor拡張と，開発者向けのランタイムコンポーネントを提供します．
 
 ## 必要な環境
 
@@ -29,14 +29,14 @@ MotionAI-Unityは，[VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Eng
 Unityで **Window → Package Management → Package Manager** を開き，**+ → Install package from git URL** を選択して以下を入力します（表示名はUnityのバージョンによって異なります）．
 
 ```text
-https://github.com/takago/MotionAI-Unity.git#v0.4.6
+https://github.com/takago/MotionAI-Unity.git#v0.4.7
 ```
 
 ZIP版を使う場合は `Assets` の外に展開し，**Install package from disk** で `MotionAI-Unity/package.json` を指定します．展開先はそのまま残してください．
 
 ### 2．キャラクターの準備（Edit Mode）
 
-**Window → MotionAI → Motion Studio** を開きます．「モーション」タブの「テスト用人型を作成」（実験的）を押すか，HierarchyでHumanoidのAnimatorを選択し，「対象の変更・Tポーズ設定」から「Hierarchyの選択を使用」を押します．
+**Window → MotionAI → MotionAI Unity Demo** を開きます．「モーション」タブの「テスト用人型を作成」（実験的）を押すか，HierarchyでHumanoidのAnimatorを選択し，「対象の変更・Tポーズ設定」から「Hierarchyの選択を使用」を押します．
 
 既存モデルは正しいTポーズ（正面+Z，足元原点）にして「現在のTポーズを記録」を押し，シーンを保存（Ctrl+S）してください．必要なボーンTransformは公開した状態にします．
 
@@ -46,13 +46,13 @@ Play Modeを開始し，「ファイル」タブで **「同梱テストモー�
 
 ### 4．AIサーバへの接続
 
-[VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) を別途準備します．Studioの「接続」タブでAPI Base URL（ローカルの場合は例として `http://127.0.0.1:28003`）とBearer tokenを設定し，「接続確認」「モデル一覧確認」を押します．管理者キーは不要です．Studioを使う場合はMotionPlayerのInspectorで接続先を設定する必要はありません．
+[VRM-Motion-Engine](https://github.com/takago/VRM-Motion-Engine) を別途準備します．Demoの「接続」タブでAPI Base URL（ローカルの場合は例として `http://127.0.0.1:28003`）とBearer tokenを設定し，「接続確認」「モデル一覧確認」を押します．管理者キーは不要です．Demoを使う場合はMotionPlayerのInspectorで接続先を設定する必要はありません．
 
 リモートサーバではTLS検証を有効にしてください．信頼できる開発用サーバに限り，[TLSのトラブルシューティング](Documentation~/TROUBLESHOOTING.ja.md)を参照できます．接続確認やモデル一覧の成功だけでは生成の動作までは保証しません．
 
 ### 5．キャラクターを動かす
 
-| 操作 | Studioでの手順（Play Mode） |
+| 操作 | Demoでの手順（Play Mode） |
 | --- | --- |
 | テキスト | モーション → テキスト →「右手を振って」などと入力 →「生成して再生」 |
 | 音声 | モーション → 音声 → マイク選択 → 自動（VAD）→「マイク入力を開始」→ 発話待ちになったら話す |
@@ -64,7 +64,7 @@ Play Modeを開始し，「ファイル」タブで **「同梱テストモー�
 
 | 文書 | 内容 |
 | --- | --- |
-| [ユーザーガイド](Documentation~/USER-GUIDE.ja.md) | Studioの操作，音声，姿勢条件，自律動作 |
+| [ユーザーガイド](Documentation~/USER-GUIDE.ja.md) | Demoの操作，音声，姿勢条件，自律動作 |
 | [C# API](Documentation~/API.ja.md) | ランタイムの利用，共通接続設定，コード例 |
 | [トラブルシューティング](Documentation~/TROUBLESHOOTING.ja.md) | TLS，マイク，姿勢ACK，モックサーバ |
 | [アーキテクチャ](Documentation~/ARCHITECTURE.ja.md) | リターゲティング，再生，ストリーミング，通信仕様 |

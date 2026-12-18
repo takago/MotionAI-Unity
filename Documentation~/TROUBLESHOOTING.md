@@ -4,7 +4,7 @@
 
 ## Connection and credentials
 
-Studio settings are automatically saved per project in EditorPrefs. Tokens survive assembly reloads within the Editor session using SessionState. To retain a token across Editor restarts, explicitly enable the unencrypted remember option; use only a restricted token. Clear saved token removes the entered and stored token. A blank token falls back to `MOTION_API_KEY`.
+Demo settings are automatically saved per project in EditorPrefs. Tokens survive assembly reloads within the Editor session using SessionState. To retain a token across Editor restarts, explicitly enable the unencrypted remember option; use only a restricted token. Clear saved token removes the entered and stored token. A blank token falls back to `MOTION_API_KEY`.
 
 The API Base URL accepts an explicit port, proxy prefix, `/v1`, or known full Engine endpoint. The resolved URL is displayed; HTTP errors include the method and URL. Connection check falls back from `/health` on 404/405 to `/v1/models`. A successful model listing does not establish that Engine-specific routes work.
 
@@ -12,9 +12,9 @@ Connection and model-list results appear immediately below the check buttons. Ex
 
 ### TLS diagnostics
 
-TLS verification is enabled by default and the Studio setting is saved per project. Changing the server origin resets verification to enabled. The opt-out affects only this client’s HTTPS requests (including SSE) and WSS connections. Starting in 0.4.2, opted-out WSS uses a dedicated SslStream with a local callback, a validated HTTP upgrade and the managed WebSocket framing API. Verified WSS still uses ClientWebSocket. If Unity still rejects the certificate, use a trusted CA. Reconnect existing pose sessions after changing settings. Runtime code can set `MotionPlayer.verifyTlsCertificate` or `MotionApiClient.VerifyTlsCertificate`. Never disable verification in a public build. Check connection uses a 30-second request deadline and an Editor watchdog (35 seconds per endpoint).
+TLS verification is enabled by default and the Demo setting is saved per project. Changing the server origin resets verification to enabled. The opt-out affects only this client’s HTTPS requests (including SSE) and WSS connections. Starting in 0.4.2, opted-out WSS uses a dedicated SslStream with a local callback, a validated HTTP upgrade and the managed WebSocket framing API. Verified WSS still uses ClientWebSocket. If Unity still rejects the certificate, use a trusted CA. Reconnect existing pose sessions after changing settings. Runtime code can set `MotionPlayer.verifyTlsCertificate` or `MotionApiClient.VerifyTlsCertificate`. Never disable verification in a public build. Check connection uses a 30-second request deadline and an Editor watchdog (35 seconds per endpoint).
 
-Select the playback target in Edit Mode and save the scene (Ctrl+S). Studio restores the same saved scene component across Play Mode changes and Editor restarts. Unsaved objects have a session-only fallback. If the scene is not loaded, open it or choose another target. Play Mode-only selections do not overwrite the saved Edit Mode target. In Connection, use Check voice WebSocket and Check pose WebSocket to verify `ready` independently of microphone or character. The checks do not generate motions. TLS OFF is development only; install a valid certificate for production.
+Select the playback target in Edit Mode and save the scene (Ctrl+S). Demo restores the same saved scene component across Play Mode changes and Editor restarts. Unsaved objects have a session-only fallback. If the scene is not loaded, open it or choose another target. Play Mode-only selections do not overwrite the saved Edit Mode target. In Connection, use Check voice WebSocket and Check pose WebSocket to verify `ready` independently of microphone or character. The checks do not generate motions. TLS OFF is development only; install a valid certificate for production.
 
 ## Microphone and transport diagnostics
 

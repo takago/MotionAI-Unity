@@ -49,7 +49,7 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 
 - In Play Mode select Voice, choose a microphone, test Manual (REST) with the mock or configured Engine. Confirm level, transcript, command, playback and stop. Silence/non-motion response must not generate.
 - Auto: connect with valid TLS; confirm `ready`, listening/speech, returned WAV and a generated motion. Speak again during playback and generation. Confirm FIFO cap, no concurrent generation, no old job after cancellation.
-- Test input at 16/44.1/48 kHz and stereo; microphone unavailable, permission denied, stop while connecting, stop while generating, exit Play Mode, close Studio, unplug device, change target after stop.
+- Test input at 16/44.1/48 kHz and stereo; microphone unavailable, permission denied, stop while connecting, stop while generating, exit Play Mode, close Demo, unplug device, change target after stop.
 - Self-signed certificate: per-socket TLS support may be absent even when REST succeeds. Verify explicit failure and switch to Manual (REST); do not change global TLS settings.
 - Local mock: `python -m pip install fastapi uvicorn python-multipart websockets` then `python Tools/mock_voice_server.py` (local only, synthetic voice/VRMA, no AI). Use `http://127.0.0.1:28003` with no token. Auto emits one artificial utterance after receiving 32 correct PCM frames. Manual works with the same mock; it returns a fixed command for any valid WAV.
 
@@ -61,7 +61,7 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 
 ## 0.4.2 (Unity verification pending)
 
-- Select one of two calibrated scene MotionPlayers in Edit Mode. Save the scene. Enter/exit Play Mode using both Unity toolbar and Studio; verify same target, even if Hierarchy selects a different object. Repeat with domain reload disabled and after reopening Studio/Editor. Test unsaved scene within same session, and unloaded/deleted target (no silent substitution).
+- Select one of two calibrated scene MotionPlayers in Edit Mode. Save the scene. Enter/exit Play Mode using both Unity toolbar and Demo; verify same target, even if Hierarchy selects a different object. Repeat with domain reload disabled and after reopening Demo/Editor. Test unsaved scene within same session, and unloaded/deleted target (no silent substitution).
 - Use Connection tab: check voice and pose WebSockets with trusted TLS ON; expect ready. Self-signed/untrusted development server: TLS ON must reject; explicitly turn OFF and repeat; expect ready using SslStream. Check HTTPS remains unchanged. Switch origin and ensure TLS resets ON.
 - Test cancel/timeout, wrong key, upgrade rejection, auto voice and actual pose/autonomous motion on the same endpoint. No global TLS callback should be changed. No microphone or avatar is required for ready diagnostics.
 - RFC upgrade validator unit tests are included but not executed in this environment. Unity compilation, TLS interoperability, scene persistence and playback require real Editor testing.
@@ -74,7 +74,7 @@ Use corrected mock SSE, enable progressive mode and verify no restart between ch
 
 ## 0.4.4 (Unity verification pending)
 
-- In Inspector, verify connection fields are collapsed; Studio-generated requests use the Studio URL and leave serialized fields unchanged. Test shared runtime profile, explicit local override and environment key; verify no secret copied and profile TLS defaults to ON.
+- In Inspector, verify connection fields are collapsed; Demo-generated requests use the Demo URL and leave serialized fields unchanged. Test shared runtime profile, explicit local override and environment key; verify no secret copied and profile TLS defaults to ON.
 - Test local mic monitor and five-second WAV capture without server, at Auto / 16 / 44.1 / 48 kHz, including ring wrap and pause/focus. Verify actual sample rate, advancing cursor, nonzero RMS, WAV contents and no audio egress. Test both voice modes after the local test. Unity tests include rate selection, ring safety and connection precedence.
 
 ## 0.4.6 (Unity verification pending)

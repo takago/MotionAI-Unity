@@ -29,7 +29,7 @@ public class Example : MonoBehaviour
 
 ## Standalone connection
 
-For Studio use, configure only Connection. The MotionPlayer Inspector hides standalone connection fields in a foldout. Studio binds its project preferences to each controlled player without changing scene connection fields. For script/build use, optionally create a shared runtime profile from Connection; it saves a URL to `Assets/Resources/MotionAI/Connection.asset`, with TLS verification ON and no token. Supply the token via `SetApiKey` or `MOTION_API_KEY`. Without a profile the legacy player fields still work; enable the standalone override to use those fields even with a profile. Studio operations take precedence for their target until the binding is cleared or the player is disabled.
+For Demo use, configure only Connection. The MotionPlayer Inspector hides standalone connection fields in a foldout. Demo binds its project preferences to each controlled player without changing scene connection fields. For script/build use, optionally create a shared runtime profile from Connection; it saves a URL to `Assets/Resources/MotionAI/Connection.asset`, with TLS verification ON and no token. Supply the token via `SetApiKey` or `MOTION_API_KEY`. Without a profile the legacy player fields still work; enable the standalone override to use those fields even with a profile. Demo operations take precedence for their target until the binding is cleared or the player is disabled.
 
 ## Voice API
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.7
+
+- Rename the Editor demo to MotionAI Unity Demo. Preserve package, Editor class, metadata GUIDs and stored preferences.
+
 ## 0.4.6 — Pose ACK timing and autonomous transport
 
 - Run pose WebSocket send/receive and JSON serialization/parsing on background workers. Unity capture and playback remain on the main thread; use bounded queues and latest-frame/state mailboxes.
